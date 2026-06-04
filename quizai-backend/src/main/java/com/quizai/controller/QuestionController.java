@@ -18,6 +18,7 @@ import com.quizai.repository.UserRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.transaction.Transactional;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.*;
@@ -35,6 +36,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Tag(name = "Questions", description = "Question bank management")
 @SecurityRequirement(name = "bearerAuth")
+@Transactional
 public class QuestionController {
 
     private final QuestionRepository questionRepository;

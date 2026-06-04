@@ -2,6 +2,7 @@ C:\QAi\quizai-backend\src\main\java\com\quizai\controller\QuizAndAttemptControll
 C:\QAi\quizai-backend\src\main\java\com\quizai\exception\BadRequestException.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\repository\QuestionRepository.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\entity\enums\Role.java
+C:\QAi\quizai-backend\src\main\java\com\quizai\config\DataInitializer.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\controller\QuestionController.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\dto\request\CreateQuizRequest.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\dto\response\UserResponse.java
@@ -76,6 +77,7 @@ C:\QAi\quizai-backend\src\main\java\com\quizai\dto\request\RegisterRequest.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\service\LeaderboardService.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\dto\response\PagedResponse.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\dto\response\QuestionResponse.java
+C:\QAi\quizai-backend\src\main\java\com\quizai\controller\ChapterController.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\dto\request\LoginRequest.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\entity\Subject.java
 C:\QAi\quizai-backend\src\main\java\com\quizai\security\JwtAuthenticationFilter.java

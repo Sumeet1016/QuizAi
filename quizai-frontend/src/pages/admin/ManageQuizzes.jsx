@@ -7,6 +7,9 @@ import { Pagination } from "../../components/ui";
 import { usePagination } from "../../hooks/index.js";
 
 import clsx from "clsx";
+
+import toast from "react-hot-toast";
+
 export default function ManageQuizzes() {
   const [quizzes, setQuizzes] = useState([]);
   const [totalPages, setTotal] = useState(0);

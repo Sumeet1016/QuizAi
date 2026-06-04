@@ -76,8 +76,8 @@ export const analyticsApi = {
 // ══════════════════════════════════════════════════════════════════════════
 //  subjectApi.js
 // ══════════════════════════════════════════════════════════════════════════
-export const subjectApi = {
-  getAll:      ()          => api.get('/subjects'),
+export const subjectsApi = {
+  getAll: () => api.get("/subjects"),
   getChapters: (subjectId) => api.get(`/subjects/${subjectId}/chapters`),
 };
 
@@ -121,3 +121,7 @@ export const adminApi = {
   changeRole:  (id, role) => api.put(`/admin/users/${id}/role?role=${role}`),
   getAnalytics: ()      => api.get('/admin/analytics'),
 };
+
+// ══════════════════════════════════════════════════════════════════════════
+//  questionApi.js
+// ══════════════════════════════════════════════════════════════════════════

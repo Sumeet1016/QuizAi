@@ -1,6 +1,6 @@
-
 package com.quizai.controller;
 
+import com.quizai.entity.Chapter;
 import com.quizai.entity.Subject;
 import com.quizai.dto.response.ApiResponse;
 import com.quizai.dto.response.ChapterResponse;
@@ -32,15 +32,20 @@ public class SubjectController {
     public ResponseEntity<ApiResponse<List<SubjectResponse>>> list() {
 
         List<SubjectResponse> subjects = subjectRepository.findByIsActiveTrue().stream()
-            .map((Subject s) -> SubjectResponse.builder()
-                .id(s.getId())
-                .name(s.getName())
-                .description(s.getDescription())
-                .iconUrl(s.getIconUrl())
-                .chapterCount(s.getChapters().size())
-                .questionCount((int) questionRepository.countByChapterSubjectId(s.getId()))
-                .build())
-            .collect(Collectors.toList());
+                .map(subject -> {
+                    int chapterCount = chapterRepository.countBySubjectId(subject.getId());
+                    int questionCount = (int) questionRepository.countByChapterSubjectId(subject.getId());
+
+                    return SubjectResponse.builder()
+                            .id(subject.getId())
+                            .name(subject.getName())
+                            .description(subject.getDescription())
+                            .iconUrl(subject.getIconUrl())
+                            .chapterCount(chapterCount)
+                            .questionCount(questionCount)
+                            .build();
+                })
+                .collect(Collectors.toList());
 
         return ResponseEntity.ok(ApiResponse.success(subjects));
     }
@@ -51,18 +56,18 @@ public class SubjectController {
             @PathVariable Long subjectId) {
 
         List<ChapterResponse> chapters = chapterRepository
-            .findBySubjectIdAndIsActiveTrueOrderByOrderIndex(subjectId)
-            .stream()
-            .map(c -> ChapterResponse.builder()
-                .id(c.getId())
-                .name(c.getName())
-                .description(c.getDescription())
-                .orderIndex(c.getOrderIndex())
-                .subjectId(subjectId)
-                .subjectName(c.getSubject().getName())
-                .questionCount((int) questionRepository.countByChapterId(c.getId()))
-                .build())
-            .collect(Collectors.toList());
+                .findBySubjectIdAndIsActiveTrueOrderByOrderIndex(subjectId)
+                .stream()
+                .map(chapter -> ChapterResponse.builder()
+                        .id(chapter.getId())
+                        .name(chapter.getName())
+                        .description(chapter.getDescription())
+                        .orderIndex(chapter.getOrderIndex())
+                        .subjectId(subjectId)
+                        .subjectName("") // Empty string to avoid lazy loading
+                        .questionCount((int) questionRepository.countByChapterId(chapter.getId()))
+                        .build())
+                .collect(Collectors.toList());
 
         return ResponseEntity.ok(ApiResponse.success(chapters));
     }

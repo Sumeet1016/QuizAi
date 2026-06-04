@@ -1,14 +1,20 @@
 package com.quizai.dto.response;
 
-import lombok.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class ChapterResponse {
     private Long id;
-    private Long subjectId;
-    private String subjectName;
     private String name;
     private String description;
     private Integer orderIndex;
+    private Long subjectId;
+    private String subjectName;
     private Integer questionCount;
 }
