@@ -1,7 +1,10 @@
 import { useNavigate, Link } from "react-router-dom";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import toast from "react-hot-toast"; // or your preferred toast lib
+import toast from "react-hot-toast";
+import { authApi } from "../../api/index.js"; // ✅ import your API
+import Loader from "../../components/ui/Loader"; // ✅ import your Loader (adjust path)
+
 export default function RegisterPage() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
@@ -13,7 +16,11 @@ export default function RegisterPage() {
     handleSubmit,
     watch,
     formState: { errors },
-  } = useForm();
+  } = useForm({
+    defaultValues: {
+      role: "STUDENT", // default to student
+    },
+  });
   const password = watch("password");
 
   const onSubmit = async (data) => {
@@ -23,6 +30,7 @@ export default function RegisterPage() {
         name: data.name,
         email: data.email,
         password: data.password,
+        role: data.role, // ✅ send the selected role
       });
       setDone(true);
     } catch (err) {
@@ -153,6 +161,26 @@ export default function RegisterPage() {
               {errors.confirm && (
                 <p className="text-red-500 text-xs mt-1">
                   {errors.confirm.message}
+                </p>
+              )}
+            </div>
+
+            {/* ✅ NEW: Role Selection */}
+            <div>
+              <label className="label">I want to register as</label>
+              <select
+                {...register("role", {
+                  required: "Please select a role",
+                })}
+                className="input"
+              >
+                <option value="STUDENT">Student</option>
+                <option value="TEACHER">Teacher</option>
+                <option value="ADMIN">Admin</option>
+              </select>
+              {errors.role && (
+                <p className="text-red-500 text-xs mt-1">
+                  {errors.role.message}
                 </p>
               )}
             </div>

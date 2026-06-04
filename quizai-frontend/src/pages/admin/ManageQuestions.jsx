@@ -1,3 +1,11 @@
+import { useState,useEffect} from "react";
+import { usePagination } from "../../hooks";
+import  Pagination  from "../../components/ui/Pagination.jsx";
+import PageLoader from "../../components/ui/PageLoader.jsx";
+import  ConfirmDialog  from "../../components/ui/ConfirmDialog.jsx";
+
+import { questionApi } from "../../api/index.js";
+
 export default function ManageQuestions() {
   const [questions, setQuestions] = useState([]);
   const [totalPages, setTotal] = useState(0);

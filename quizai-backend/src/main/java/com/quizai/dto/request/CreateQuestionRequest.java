@@ -36,7 +36,7 @@ public class CreateQuestionRequest {
         @NotBlank
         private String optionText;
         private Boolean isCorrect;
-        private String optionLabel; // A/B/C/D
+        private String optionLabel;
 
         
     }

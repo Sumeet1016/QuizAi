@@ -58,7 +58,7 @@ public class AuthService {
             .name(request.getName())
             .email(request.getEmail().toLowerCase().trim())
             .password(passwordEncoder.encode(request.getPassword()))
-            .role(Role.STUDENT)
+            .role(Role.valueOf(request.getRole()))
             .isVerified(false)
             .build();
 

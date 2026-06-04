@@ -1,3 +1,7 @@
+import { Modal } from ".";
+
+
+
 export default function ConfirmDialog({ open, title, message, onConfirm, onCancel, confirmLabel = 'Confirm', danger = false }) {
   return (
     <Modal open={open} onClose={onCancel} title={title} size="sm">

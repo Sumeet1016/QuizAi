@@ -19,4 +19,7 @@ public class RegisterRequest {
     @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d).*$",
              message = "Password must contain uppercase, lowercase and a digit")
     private String password;
+
+    @NotBlank(message="Role is required")
+    private String role;
 }

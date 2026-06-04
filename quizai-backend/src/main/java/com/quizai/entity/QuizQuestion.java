@@ -3,10 +3,7 @@ package com.quizai.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
-/**
- * Join table between Quiz and Question.
- * Stores per-question marks and order within a quiz.
- */
+
 @Entity
 @Table(name = "quiz_questions")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder

@@ -1,3 +1,12 @@
+import { useState, useEffect } from "react";
+import { adminApi,quizApi } from "../../api/index.js";
+
+import {PageLoader} from "../../components/ui";
+import { EmptyState } from "../../components/ui";
+import { Pagination } from "../../components/ui";
+import { usePagination } from "../../hooks/index.js";
+
+import clsx from "clsx";
 export default function ManageQuizzes() {
   const [quizzes, setQuizzes] = useState([]);
   const [totalPages, setTotal] = useState(0);

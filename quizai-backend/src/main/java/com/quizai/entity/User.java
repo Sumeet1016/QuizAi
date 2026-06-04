@@ -11,9 +11,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Represents a platform user — can be a STUDENT, ADMIN, or SUPER_ADMIN.
- */
+
 @Entity
 @Table(name = "users", indexes = {
     @Index(name = "idx_user_email", columnList = "email")
