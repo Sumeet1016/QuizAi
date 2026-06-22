@@ -52,4 +52,7 @@ public interface QuestionRepository extends JpaRepository<Question, Long> {
     long countByChapterSubjectId(@Param("subjectId") Long subjectId);
 
     long countByIsAiGenerated(boolean aiGenerated);
+    
+    List<Question> findByCreatedById(Long userId);
+
 }
