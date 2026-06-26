@@ -21,7 +21,13 @@ export default function LoginPage() {
     const result = await dispatch(loginUser(data));
     if (loginUser.fulfilled.match(result)) {
       const role = result.payload.user.role;
-      navigate(['ADMIN','SUPER_ADMIN'].includes(role) ? '/admin' : '/dashboard', { replace: true });
+      if (["ADMIN", "SUPER_ADMIN"].includes(role)) {
+        navigate("/admin", { replace: true });
+      } else if (role === "TEACHER") {
+        navigate("/teacher", { replace: true });
+      } else {
+        navigate("/dashboard", { replace: true });
+      }
     }
   };
 

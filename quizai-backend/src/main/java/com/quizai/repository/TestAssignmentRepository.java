@@ -7,5 +7,6 @@ import java.util.List;
 public interface TestAssignmentRepository extends JpaRepository<TestAssignment, Long> {
     List<TestAssignment> findByClassroomIdAndIsActiveTrue(Long classroomId);
 
+    List<TestAssignment> findByQuizIdAndIsActiveTrue(Long quizId); 
     List<TestAssignment> findByAssignedByIdAndIsActiveTrue(Long teacherId);
 }

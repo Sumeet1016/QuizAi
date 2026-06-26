@@ -71,6 +71,7 @@ public class TeacherController {
     }
 
     @GetMapping("/classrooms/{id}/tests")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<List<TestAssignmentResponse>> getTests(@PathVariable Long id) {
         return ResponseEntity.ok(teacherService.getClassroomTests(id));
     }

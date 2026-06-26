@@ -122,6 +122,41 @@ export const adminApi = {
   getAnalytics: ()      => api.get('/admin/analytics'),
 };
 
+
 // ══════════════════════════════════════════════════════════════════════════
-//  questionApi.js
+//  teacherApi.js
 // ══════════════════════════════════════════════════════════════════════════
+export const teacherApi = {
+  // Classrooms
+  createClassroom: (data) => api.post('/teacher/classrooms', data),
+  getClassrooms: () => api.get('/teacher/classrooms'),
+  getClassroom: (id) => api.get(`/teacher/classrooms/${id}`),
+  deactivateClassroom: (id) => api.delete(`/teacher/classrooms/${id}`),
+  
+  // Tests
+  assignTest: (data) => api.post('/teacher/tests', data),
+  getClassroomTests: (classroomId) => api.get(`/teacher/classrooms/${classroomId}/tests`),
+  getTestSubmissions: (testId) => api.get(`/teacher/tests/${testId}/submissions`),
+  
+  // Leaderboard
+  getClassroomLeaderboard: (classroomId) => api.get(`/teacher/classrooms/${classroomId}/leaderboard`),
+  
+  // Questions
+  getMyQuestions: () => api.get('/teacher/questions'),
+};
+
+// ══════════════════════════════════════════════════════════════════════════
+//  studentClassroomApi.js
+// ══════════════════════════════════════════════════════════════════════════
+export const studentClassroomApi = {
+  joinClassroom: (joinCode) =>
+    api.post("/student/classrooms/join", { joinCode }),
+  getMyClassrooms: () => api.get("/student/classrooms"),
+  getClassroomTests: (classroomId) =>
+    api.get(`/student/classrooms/${classroomId}/tests`),
+};
+
+export const testSubmissionApi = {
+  recordSubmission: (data) =>
+    api.post("/student/test-submissions/record", data),
+};

@@ -26,11 +26,15 @@ import {
   CartesianGrid,
 } from "recharts";
 import { selectUser } from "../../store/slices/authSlice.js";
+import JoinClassroom from "./JoinClassroom.jsx";
+import { studentClassroomApi } from "../../api/index.js";
 
 export default function Dashboard() {
   const user = useSelector(selectUser);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [classrooms, setClassrooms] = useState([]);
+  const [showClassrooms, setShowClassrooms] = useState(false);
 
   useEffect(() => {
     analyticsApi
@@ -39,6 +43,14 @@ export default function Dashboard() {
       .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    studentClassroomApi
+      .getMyClassrooms()
+      .then((r) => setClassrooms(r.data.data ?? r.data ?? []))
+      .catch(() => {});
+  }, []);
+
 
   if (loading) return <PageLoader />;
 
@@ -62,6 +74,12 @@ export default function Dashboard() {
     return "Good evening";
   };
 
+  const fetchClassrooms = () => {
+    studentClassroomApi
+      .getMyClassrooms()
+      .then((r) => setClassrooms(r.data.data ?? r.data ?? []))
+      .catch(() => {});
+  };
   return (
     <div className="space-y-6">
       {/* ── Header ──────────────────────────────────────────────────── */}
@@ -298,6 +316,53 @@ export default function Dashboard() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Classrooms Section */}
+      <div className="card p-5 mb-6">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+            📚 My Classrooms
+          </h2>
+          <button
+            onClick={() => setShowClassrooms(!showClassrooms)}
+            className="text-sm text-primary-600 hover:underline"
+          >
+            {showClassrooms ? "Hide" : `View (${classrooms.length})`}
+          </button>
+        </div>
+
+        {/* Join Classroom */}
+        <JoinClassroom onJoined={fetchClassrooms} />
+
+        {/* Classroom List */}
+        {showClassrooms &&
+          (classrooms.length === 0 ? (
+            <p className="text-sm text-slate-400 mt-4">
+              You haven't joined any classrooms yet.
+            </p>
+          ) : (
+            <div className="mt-4 space-y-2">
+              {classrooms.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 rounded-lg"
+                >
+                  <div>
+                    <p className="font-semibold text-slate-800 dark:text-slate-100 text-sm">
+                      {c.name}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {c.subject} · {c.teacherName}
+                    </p>
+                  </div>
+                  <span className="text-xs text-slate-400">
+                    {c.studentCount ?? 0} students
+                  </span>
+                </div>
+              ))}
+            </div>
+          ))}
       </div>
 
       {/* ── Subject cards ─────────────────────────────────────────────── */}

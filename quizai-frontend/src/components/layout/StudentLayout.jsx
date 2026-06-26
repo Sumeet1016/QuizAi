@@ -6,14 +6,15 @@ import { notificationApi } from '../../api/index.js';
 import clsx from 'clsx';
 
 const NAV_ITEMS = [
-  { to: '/dashboard',   icon: '🏠', label: 'Dashboard' },
-  { to: '/generate',    icon: '✨', label: 'AI Generate' },
-  { to: '/quizzes',     icon: '📝', label: 'Browse Quizzes' },
-  { to: '/history',     icon: '📊', label: 'My History' },
-  { to: '/performance', icon: '📈', label: 'Performance' },
-  { to: '/leaderboard', icon: '🏆', label: 'Leaderboard' },
-  { to: '/bookmarks',   icon: '🔖', label: 'Bookmarks' },
-  { to: '/profile',     icon: '👤', label: 'Profile' },
+  { to: "/dashboard", icon: "🏠", label: "Dashboard" },
+  { to: "/generate", icon: "✨", label: "AI Generate" },
+  { to: "/quizzes", icon: "📝", label: "Browse Quizzes" },
+  { to: "/history", icon: "📊", label: "My History" },
+  { to: "/performance", icon: "📈", label: "Performance" },
+  { to: "/leaderboard", icon: "🏆", label: "Leaderboard" },
+  { to: "/bookmarks", icon: "🔖", label: "Bookmarks" },
+  { to: "/profile", icon: "👤", label: "Profile" },
+  { to: "/classrooms", icon: "📚", label: "My Classrooms" },
 ];
 
 export default function StudentLayout() {

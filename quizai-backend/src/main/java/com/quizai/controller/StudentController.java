@@ -2,6 +2,7 @@ package com.quizai.controller;
 
 import com.quizai.dto.request.JoinClassroomRequest;
 import com.quizai.dto.response.ClassroomResponse;
+import com.quizai.dto.response.TestAssignmentResponse;
 import com.quizai.entity.User;
 import com.quizai.repository.UserRepository;
 import com.quizai.service.TeacherService;
@@ -43,5 +44,11 @@ public class StudentController {
     public ResponseEntity<List<ClassroomResponse>> getMyClassrooms() {
         User student = getCurrentUser();
         return ResponseEntity.ok(teacherService.getStudentClassrooms(student.getId()));
+    }
+
+    @GetMapping("/classrooms/{id}/tests")
+    @PreAuthorize("hasAnyRole('STUDENT')")
+    public ResponseEntity<List<TestAssignmentResponse>> getClassroomTests(@PathVariable Long id) {
+        return ResponseEntity.ok(teacherService.getClassroomTests(id));
     }
 }

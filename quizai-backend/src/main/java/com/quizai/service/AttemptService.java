@@ -34,6 +34,7 @@ public class AttemptService {
     private final UserAnswerRepository answerRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private final TestSubmissionService testSubmissionService;
 
     // ── START a quiz attempt ──────────────────────────────────────────────
     public QuizAttemptStartResponse startAttempt(Long quizId, Long userId) {
@@ -178,25 +179,35 @@ public class AttemptService {
                 String.format("You scored %.1f%% on %s", percentage, quiz.getTitle()),
                 NotificationType.SUCCESS);
 
-        // ❌ EMAIL REMOVED (previous crash cause)
+        try {
+                testSubmissionService.recordSubmission(
+                                quiz.getId(),
+                                userId,
+                                attempt.getId(),
+                                score,
+                                Math.max(0, percentage));
+        } catch (Exception e) {
+                log.warn("Failed to record test submission for tracking: {}", e.getMessage());
+        }
+
 
         List<AttemptResultResponse.AnswerReview> review = buildReview(userAnswers, correctOptionMap);
 
         return AttemptResultResponse.builder()
-                .attemptId(attempt.getId())
-                .quizId(quiz.getId())
-                .quizTitle(quiz.getTitle())
-                .score(score)
-                .percentage(Math.max(0, percentage))
-                .correctCount(correct)
-                .wrongCount(wrong)
-                .skippedCount(skipped)
-                .timeTakenSeconds(timeTaken)
-                .rankAtTime(rank)
-                .status(attempt.getStatus())
-                .submittedAt(attempt.getSubmittedAt())
-                .answerReviews(review)
-                .build();
+                        .attemptId(attempt.getId())
+                        .quizId(quiz.getId())
+                        .quizTitle(quiz.getTitle())
+                        .score(score)
+                        .percentage(Math.max(0, percentage))
+                        .correctCount(correct)
+                        .wrongCount(wrong)
+                        .skippedCount(skipped)
+                        .timeTakenSeconds(timeTaken)
+                        .rankAtTime(rank)
+                        .status(attempt.getStatus())
+                        .submittedAt(attempt.getSubmittedAt())
+                        .answerReviews(review)
+                        .build();
     }
 
     // ── other methods unchanged ───────────────────────────────────────────

@@ -20,6 +20,9 @@ import Bookmarks     from './pages/student/Bookmarks.jsx';
 import Performance   from './pages/student/Performance.jsx';
 import Leaderboard   from './pages/student/Leaderboard.jsx';
 import ProfilePage   from './pages/student/Profile.jsx';
+import StudentClassroomDetail from './pages/student/ClassRoomDetail.jsx';
+import MyClassrooms from "./pages/student/MyClassrooms.jsx";
+
 
 // Pages — Admin
 import AdminDashboard    from './pages/admin/AdminDashboard.jsx';
@@ -36,6 +39,14 @@ import UnauthorizedPage from './pages/common/UnauthorizedPage.jsx';
 // Layouts
 import StudentLayout from './components/layout/StudentLayout.jsx';
 import AdminLayout   from './components/layout/AdminLayout.jsx';
+
+import TeacherLayout from "./components/layout/TeacherLayout.jsx";
+import TeacherDashboard from "./pages/teacher/TeacherDashboard.jsx";
+import ClassroomList from "./pages/teacher/ClassroomList.jsx";
+import ClassroomDetail from "./pages/teacher/ClassroomDetail.jsx";
+import TestSubmissions from "./pages/teacher/TestSubmissions.jsx";
+import TeacherQuestions from "./pages/teacher/TeacherQuestions.jsx";
+import AssignedTests from "./pages/teacher/AssignedTests.jsx";
 
 // ── Guards ────────────────────────────────────────────────────────────────
 function RequireAuth({ children }) {
@@ -68,50 +79,103 @@ function ThemeInitializer() {
   }, []);
   return null;
 }
+//Teacher guard
+function RequireTeacher({ children }) {
+  const user = useSelector((s) => s.auth.user);
+  const isTeacher = user?.role === "TEACHER";
+  if (!user) return <Navigate to="/login" replace />;
+  return isTeacher ? children : <Navigate to="/unauthorized" replace />;
+}
 
 export default function App() {
   return (
     <BrowserRouter>
       <ThemeInitializer />
       <Routes>
-
         {/* Public */}
         <Route path="/" element={<LandingPage />} />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
         {/* Auth — redirect if already logged in */}
-        <Route path="/login"            element={<RedirectIfAuth><LoginPage /></RedirectIfAuth>} />
-        <Route path="/register"         element={<RedirectIfAuth><RegisterPage /></RedirectIfAuth>} />
-        <Route path="/forgot-password"  element={<ForgotPasswordPage />} />
-        <Route path="/reset-password"   element={<ResetPasswordPage />} />
-        <Route path="/verify-email"     element={<VerifyEmailPage />} />
+        <Route
+          path="/login"
+          element={
+            <RedirectIfAuth>
+              <LoginPage />
+            </RedirectIfAuth>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <RedirectIfAuth>
+              <RegisterPage />
+            </RedirectIfAuth>
+          }
+        />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
 
         {/* Student — protected routes inside StudentLayout */}
-        <Route path="/" element={<RequireAuth><StudentLayout /></RequireAuth>}>
-          <Route path="dashboard"    element={<Dashboard />} />
-          <Route path="quizzes"      element={<QuizList />} />
-          <Route path="generate"     element={<GenerateQuiz />} />
-          <Route path="quiz/:id"     element={<QuizAttempt />} />
-          <Route path="result/:id"   element={<QuizResult />} />
-          <Route path="history"      element={<History />} />
-          <Route path="bookmarks"    element={<Bookmarks />} />
-          <Route path="performance"  element={<Performance />} />
-          <Route path="leaderboard"  element={<Leaderboard />} />
-          <Route path="profile"      element={<ProfilePage />} />
+        <Route
+          path="/"
+          element={
+            <RequireAuth>
+              <StudentLayout />
+            </RequireAuth>
+          }
+        >
+          <Route path="dashboard" element={<Dashboard />} />
+          <Route path="quizzes" element={<QuizList />} />
+          <Route path="generate" element={<GenerateQuiz />} />
+          <Route path="quiz/:id" element={<QuizAttempt />} />
+          <Route path="result/:id" element={<QuizResult />} />
+          <Route path="history" element={<History />} />
+          <Route path="bookmarks" element={<Bookmarks />} />
+          <Route path="performance" element={<Performance />} />
+          <Route path="leaderboard" element={<Leaderboard />} />
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="classrooms" element={<MyClassrooms />} />{" "}
+          <Route path="classrooms/:id" element={<StudentClassroomDetail />} />{" "}
+          
         </Route>
 
         {/* Admin — protected routes inside AdminLayout */}
-        <Route path="/admin" element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
-          <Route index                  element={<AdminDashboard />} />
-          <Route path="users"           element={<ManageUsers />} />
-          <Route path="questions"       element={<ManageQuestions />} />
-          <Route path="quizzes"         element={<ManageQuizzes />} />
-          <Route path="analytics"       element={<AdminAnalytics />} />
+        <Route
+          path="/admin"
+          element={
+            <RequireAdmin>
+              <AdminLayout />
+            </RequireAdmin>
+          }
+        >
+          <Route index element={<AdminDashboard />} />
+          <Route path="users" element={<ManageUsers />} />
+          <Route path="questions" element={<ManageQuestions />} />
+          <Route path="quizzes" element={<ManageQuizzes />} />
+          <Route path="analytics" element={<AdminAnalytics />} />
+        </Route>
+
+        {/* Teacher — protected routes inside TeacherLayout */}
+        <Route
+          path="/teacher"
+          element={
+            <RequireTeacher>
+              <TeacherLayout />
+            </RequireTeacher>
+          }
+        >
+          <Route index element={<TeacherDashboard />} />
+          <Route path="classrooms" element={<ClassroomList />} />
+          <Route path="classrooms/:id" element={<ClassroomDetail />} />
+          <Route path="tests/:testId" element={<TestSubmissions />} />
+          <Route path="questions" element={<TeacherQuestions />} />
+          <Route path="tests" element={<AssignedTests />} />
         </Route>
 
         {/* 404 */}
         <Route path="*" element={<NotFoundPage />} />
-
       </Routes>
     </BrowserRouter>
   );
