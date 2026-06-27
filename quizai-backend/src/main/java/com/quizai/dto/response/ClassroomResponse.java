@@ -20,6 +20,7 @@ public class ClassroomResponse {
     private Boolean isActive;
     private LocalDateTime createdAt;
     private Long studentCount;
+    private Long testCount;
     private List<StudentInfo> students;
 
     @Getter
@@ -31,6 +32,7 @@ public class ClassroomResponse {
         private Long id;
         private String name;
         private String email;
+
         private LocalDateTime joinedAt;
     }
 }

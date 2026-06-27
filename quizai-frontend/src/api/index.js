@@ -17,23 +17,11 @@ export const authApi = {
 //  quizApi.js
 // ══════════════════════════════════════════════════════════════════════════
 export const quizApi = {
-  getAll: (params) =>
-    api.get('/quizzes', { params }),     // { subjectId, type, search, page, size }
-
-  getById: (id) =>
-    api.get(`/quizzes/${id}`),
-
-  getMockTests: () =>
-    api.get('/quizzes/mock'),
-
-  create: (data) =>
-    api.post('/quizzes', data),
-
-  togglePublish: (id) =>
-    api.put(`/quizzes/${id}/publish`),
-
-  delete: (id) =>
-    api.delete(`/quizzes/${id}`),
+  getAll: (params) => api.get("/quizzes", { params }),
+  getById: (id) => api.get(`/quizzes/${id}`),
+  create: (data) => api.post("/quizzes", data), // ← Make sure this exists
+  togglePublish: (id) => api.put(`/quizzes/${id}/publish`),
+  delete: (id) => api.delete(`/quizzes/${id}`),
 };
 
 // ══════════════════════════════════════════════════════════════════════════

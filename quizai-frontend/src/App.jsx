@@ -40,6 +40,7 @@ import UnauthorizedPage from './pages/common/UnauthorizedPage.jsx';
 import StudentLayout from './components/layout/StudentLayout.jsx';
 import AdminLayout   from './components/layout/AdminLayout.jsx';
 
+//Teacher
 import TeacherLayout from "./components/layout/TeacherLayout.jsx";
 import TeacherDashboard from "./pages/teacher/TeacherDashboard.jsx";
 import ClassroomList from "./pages/teacher/ClassroomList.jsx";
@@ -47,6 +48,9 @@ import ClassroomDetail from "./pages/teacher/ClassroomDetail.jsx";
 import TestSubmissions from "./pages/teacher/TestSubmissions.jsx";
 import TeacherQuestions from "./pages/teacher/TeacherQuestions.jsx";
 import AssignedTests from "./pages/teacher/AssignedTests.jsx";
+import CreateQuiz from "./pages/teacher/CreateQuiz.jsx";
+import MyQuizzes from './pages/teacher/MyQuizzes.jsx';
+
 
 // ── Guards ────────────────────────────────────────────────────────────────
 function RequireAuth({ children }) {
@@ -137,8 +141,10 @@ export default function App() {
           <Route path="leaderboard" element={<Leaderboard />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route path="classrooms" element={<MyClassrooms />} />{" "}
-          <Route path="classrooms/:id" element={<StudentClassroomDetail />} />{" "}
-          
+          <Route
+            path="classrooms/:id"
+            element={<StudentClassroomDetail />}
+          />{" "}
         </Route>
 
         {/* Admin — protected routes inside AdminLayout */}
@@ -172,6 +178,8 @@ export default function App() {
           <Route path="tests/:testId" element={<TestSubmissions />} />
           <Route path="questions" element={<TeacherQuestions />} />
           <Route path="tests" element={<AssignedTests />} />
+          <Route path="create-quiz" element={<CreateQuiz />} />
+          <Route path="quizzes" element={<MyQuizzes />} />
         </Route>
 
         {/* 404 */}

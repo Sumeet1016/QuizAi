@@ -4,6 +4,7 @@ import com.quizai.dto.request.CreateQuizRequest;
 import com.quizai.dto.response.*;
 import com.quizai.entity.*;
 import com.quizai.entity.enums.QuizType;
+import com.quizai.entity.enums.Role;
 import com.quizai.exception.BadRequestException;
 import com.quizai.exception.ResourceNotFoundException;
 import com.quizai.repository.*;
@@ -15,7 +16,11 @@ import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+
+
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -29,32 +34,46 @@ public class QuizService {
     private final SubjectRepository subjectRepository;
     private final ChapterRepository chapterRepository;
     private final UserRepository userRepository;
+    private final StudentClassroomRepository studentClassroomRepository;
+    private final TestAssignmentRepository testAssignmentRepository;
+    private final QuizAttemptRepository attemptRepository;
 
     // ── List quizzes with filters + pagination ────────────────────────────
     @Transactional(readOnly = true)
-    @Cacheable(value = "quizList", key = "#subjectId + '-' + #type + '-' + #search + '-' + #page + '-' + #size")
     public PageResponse<QuizResponse> getQuizzes(Long subjectId, String type,
-            String search, int page, int size) {
+            String search, int page, int size, Long userId) {
 
         Pageable pageable = PageRequest.of(page, size, Sort.by("createdAt").descending());
 
-        // ✅ FIX: Proper final variable
         final QuizType quizType = (type != null && !type.isBlank())
                 ? parseQuizType(type)
                 : null;
 
         String searchTerm = (search == null) ? "" : search;
 
-        // ✅ FIX: Single DB call (no filtering in memory)
-        Page<Quiz> quizPage = quizRepository.findFilteredQuizzes(
-                subjectId,
-                quizType,
-                searchTerm,
-                pageable);
+        Page<Quiz> quizPage;
+
+        User user = userRepository.findById(userId).orElse(null);
+
+        if (user != null && user.getRole() == Role.STUDENT) {
+            // Students: only see quizzes assigned to their classrooms + quizzes they've
+            // attempted
+            Set<Long> visibleQuizIds = getVisibleQuizIdsForStudent(userId);
+
+            if (visibleQuizIds.isEmpty()) {
+                quizPage = Page.empty(pageable);
+            } else {
+                quizPage = quizRepository.findByIdInAndFilters(
+                        visibleQuizIds, subjectId, quizType, searchTerm, pageable);
+            }
+        } else {
+            // Teachers & Admins: see all quizzes
+            quizPage = quizRepository.findFilteredQuizzes(
+                    subjectId, quizType, searchTerm, pageable);
+        }
 
         return PageResponse.<QuizResponse>builder()
-                .content(quizPage.getContent()
-                        .stream()
+                .content(quizPage.getContent().stream()
                         .map(this::toResponse)
                         .collect(Collectors.toList()))
                 .page(quizPage.getNumber())
@@ -65,6 +84,31 @@ public class QuizService {
                 .build();
     }
 
+    private Set<Long> getVisibleQuizIdsForStudent(Long userId) {
+        Set<Long> visibleIds = new HashSet<>();
+
+        // 1. Quizzes assigned to student's classrooms
+        List<StudentClassroom> enrollments = studentClassroomRepository.findByStudentId(userId);
+        List<Long> classroomIds = enrollments.stream()
+                .map(sc -> sc.getClassroom().getId())
+                .collect(Collectors.toList());
+
+        if (!classroomIds.isEmpty()) {
+            List<TestAssignment> assignments = testAssignmentRepository
+                    .findByClassroomIdInAndIsActiveTrue(classroomIds);
+            assignments.forEach(ta -> visibleIds.add(ta.getQuiz().getId()));
+        }
+
+        // 2. Quizzes the student has already attempted
+        List<QuizAttempt> attempts = attemptRepository.findByUser_Id(userId);
+        attempts.forEach(a -> {
+            if (a.getQuiz() != null) {
+                visibleIds.add(a.getQuiz().getId());
+            }
+        });
+
+        return visibleIds;
+    }
 
     private QuizType parseQuizType(String type) {
         try {
@@ -81,31 +125,31 @@ public class QuizService {
         return toResponse(quiz);
     }
 
-    // ── Create quiz (Admin) ───────────────────────────────────────────────
+    // ── Create quiz ───────────────────────────────────────────────────────
     @CacheEvict(value = "quizList", allEntries = true)
-    public QuizResponse create(CreateQuizRequest request, Long adminId) {
-        User admin = userRepository.findById(adminId)
-            .orElseThrow(() -> new ResourceNotFoundException("User", adminId));
+    public QuizResponse create(CreateQuizRequest request, Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User", userId));
 
         Quiz quiz = Quiz.builder()
-            .title(request.getTitle())
-            .quizType(request.getQuizType())
-            .durationMinutes(request.getDurationMinutes())
-            .negativeMarking(request.getNegativeMarking())
-            .createdBy(admin)
-            .isPublished(Boolean.TRUE.equals(request.getIsPublished()))
-            .build();
+                .title(request.getTitle())
+                .quizType(request.getQuizType())
+                .durationMinutes(request.getDurationMinutes())
+                .negativeMarking(request.getNegativeMarking())
+                .createdBy(user)
+                .isPublished(Boolean.TRUE.equals(request.getIsPublished()))
+                .build();
 
         // Attach subject
         if (request.getSubjectId() != null) {
             quiz.setSubject(subjectRepository.findById(request.getSubjectId())
-                .orElseThrow(() -> new ResourceNotFoundException("Subject", request.getSubjectId())));
+                    .orElseThrow(() -> new ResourceNotFoundException("Subject", request.getSubjectId())));
         }
 
         // Attach chapter
         if (request.getChapterId() != null) {
             quiz.setChapter(chapterRepository.findById(request.getChapterId())
-                .orElseThrow(() -> new ResourceNotFoundException("Chapter", request.getChapterId())));
+                    .orElseThrow(() -> new ResourceNotFoundException("Chapter", request.getChapterId())));
         }
 
         // Validate and attach questions
@@ -119,23 +163,24 @@ public class QuizService {
         quiz.setTotalMarks(questions.size() * 4);
 
         Quiz saved = quizRepository.save(quiz);
-        log.info("Quiz created: '{}' by admin {}", quiz.getTitle(), adminId);
+        log.info("Quiz created: '{}' by user {}", quiz.getTitle(), userId);
         return toResponse(saved);
     }
 
-    // ── Publish / Unpublish (Admin) ───────────────────────────────────────
+    // ── Publish / Unpublish ───────────────────────────────────────────────
     @CacheEvict(value = "quizList", allEntries = true)
     public QuizResponse togglePublish(Long id) {
         Quiz quiz = quizRepository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException("Quiz", id));
+                .orElseThrow(() -> new ResourceNotFoundException("Quiz", id));
         quiz.setIsPublished(!Boolean.TRUE.equals(quiz.getIsPublished()));
         return toResponse(quizRepository.save(quiz));
     }
 
-    // ── Delete quiz (Admin) ───────────────────────────────────────────────
+    // ── Delete quiz ───────────────────────────────────────────────────────
     @CacheEvict(value = "quizList", allEntries = true)
     public void delete(Long id) {
-        if (!quizRepository.existsById(id)) throw new ResourceNotFoundException("Quiz", id);
+        if (!quizRepository.existsById(id))
+            throw new ResourceNotFoundException("Quiz", id);
         quizRepository.deleteById(id);
         log.info("Quiz deleted: {}", id);
     }
@@ -144,36 +189,37 @@ public class QuizService {
     @Transactional(readOnly = true)
     public List<QuizResponse> getMockTests() {
         return quizRepository.findByQuizTypeAndIsPublishedTrue(QuizType.MOCK)
-            .stream()
-            .limit(20)
-            .map(this::toResponse)
-            .collect(Collectors.toList());
+                .stream()
+                .limit(20)
+                .map(this::toResponse)
+                .collect(Collectors.toList());
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
     private Quiz findPublishedOrThrow(Long id) {
         Quiz quiz = quizRepository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException("Quiz", id));
-        if (!Boolean.TRUE.equals(quiz.getIsPublished())) throw new ResourceNotFoundException("Quiz", id);
+                .orElseThrow(() -> new ResourceNotFoundException("Quiz", id));
+        if (!Boolean.TRUE.equals(quiz.getIsPublished()))
+            throw new ResourceNotFoundException("Quiz", id);
         return quiz;
     }
 
     public QuizResponse toResponse(Quiz q) {
         return QuizResponse.builder()
-            .id(q.getId())
-            .title(q.getTitle())
-            .quizType(q.getQuizType())
-            .subjectId(q.getSubject() != null ? q.getSubject().getId() : null)
-            .subjectName(q.getSubject() != null ? q.getSubject().getName() : null)
-            .chapterId(q.getChapter() != null ? q.getChapter().getId() : null)
-            .chapterName(q.getChapter() != null ? q.getChapter().getName() : null)
-            .durationMinutes(q.getDurationMinutes())
-            .totalQuestions(q.getTotalQuestions() != null ? q.getTotalQuestions() : 0)
-            .totalMarks(q.getTotalMarks() != null ? q.getTotalMarks() : 0)
-            .negativeMarking(q.getNegativeMarking())
-            .isPublished(q.getIsPublished())
-            .createdAt(q.getCreatedAt())
-            .questions(null)
-            .build();
+                .id(q.getId())
+                .title(q.getTitle())
+                .quizType(q.getQuizType())
+                .subjectId(q.getSubject() != null ? q.getSubject().getId() : null)
+                .subjectName(q.getSubject() != null ? q.getSubject().getName() : null)
+                .chapterId(q.getChapter() != null ? q.getChapter().getId() : null)
+                .chapterName(q.getChapter() != null ? q.getChapter().getName() : null)
+                .durationMinutes(q.getDurationMinutes())
+                .totalQuestions(q.getTotalQuestions() != null ? q.getTotalQuestions() : 0)
+                .totalMarks(q.getTotalMarks() != null ? q.getTotalMarks() : 0)
+                .negativeMarking(q.getNegativeMarking())
+                .isPublished(q.getIsPublished())
+                .createdAt(q.getCreatedAt())
+                .questions(null)
+                .build();
     }
 }

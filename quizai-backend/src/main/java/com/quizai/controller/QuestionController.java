@@ -87,7 +87,7 @@ public class QuestionController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN','TEACHER')")
     @Operation(summary = "Create a question manually (Admin)")
     public ResponseEntity<ApiResponse<QuestionResponse>> create(
             @Valid @RequestBody CreateQuestionRequest req,

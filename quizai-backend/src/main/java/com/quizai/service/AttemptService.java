@@ -35,11 +35,27 @@ public class AttemptService {
     private final UserRepository userRepository;
     private final NotificationService notificationService;
     private final TestSubmissionService testSubmissionService;
+    private final TestAssignmentRepository testAssignmentRepository;
+    private final StudentClassroomRepository studentClassroomRepository;
 
     // ── START a quiz attempt ──────────────────────────────────────────────
     public QuizAttemptStartResponse startAttempt(Long quizId, Long userId) {
         Quiz quiz = quizRepository.findById(quizId)
                 .orElseThrow(() -> new ResourceNotFoundException("Quiz", quizId));
+
+
+                List<TestAssignment> assignments = testAssignmentRepository.findByQuizIdAndIsActiveTrue(quizId);
+
+                if (!assignments.isEmpty()) {
+                        // This quiz is classroom-restricted
+                        boolean hasAccess = assignments.stream().anyMatch(assignment -> studentClassroomRepository
+                                        .existsByStudentIdAndClassroomId(userId, assignment.getClassroom().getId()));
+
+                        if (!hasAccess) {
+                                throw new BadRequestException("This test is not available to you");
+                        }
+                }
+
 
         if (!Boolean.TRUE.equals(quiz.getIsPublished())) {
             throw new BadRequestException("This quiz is not available");

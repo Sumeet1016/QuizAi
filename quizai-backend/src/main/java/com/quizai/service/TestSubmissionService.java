@@ -31,32 +31,42 @@ public class TestSubmissionService {
         if (student == null)
             return;
 
-        // Find all active test assignments for this quiz
         List<TestAssignment> assignments = testAssignmentRepository.findByQuizIdAndIsActiveTrue(quizId);
 
         for (TestAssignment assignment : assignments) {
             Long classroomId = assignment.getClassroom().getId();
 
-            // Check if student is enrolled in this classroom
             boolean isEnrolled = studentClassroomRepository
                     .existsByStudentIdAndClassroomId(studentId, classroomId);
 
             if (isEnrolled) {
-                // Find existing submission or create new
                 TestSubmission submission = testSubmissionRepository
                         .findByTestAssignmentIdAndStudentId(assignment.getId(), studentId)
-                        .orElse(TestSubmission.builder()
-                                .testAssignment(assignment)
-                                .student(student)
-                                .build());
+                        .orElse(null);
 
-                submission.setAttemptId(attemptId);
-                submission.setIsSubmitted(true);
-                submission.setSubmittedAt(LocalDateTime.now());
-                submission.setScore(score);
-                submission.setPercentage(percentage);
-
-                testSubmissionRepository.save(submission);
+                if (submission != null) {
+                    // Update ONLY if score is better or not set
+                    if (submission.getScore() == null || score > submission.getScore()) {
+                        submission.setAttemptId(attemptId);
+                        submission.setIsSubmitted(true);
+                        submission.setSubmittedAt(LocalDateTime.now());
+                        submission.setScore(score);
+                        submission.setPercentage(percentage);
+                        testSubmissionRepository.save(submission);
+                    }
+                } else {
+                    // Create only if doesn't exist
+                    submission = TestSubmission.builder()
+                            .testAssignment(assignment)
+                            .student(student)
+                            .attemptId(attemptId)
+                            .isSubmitted(true)
+                            .submittedAt(LocalDateTime.now())
+                            .score(score)
+                            .percentage(percentage)
+                            .build();
+                    testSubmissionRepository.save(submission);
+                }
             }
         }
     }

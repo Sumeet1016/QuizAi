@@ -15,9 +15,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
+import com.quizai.entity.User;
+import com.quizai.repository.UserRepository;
 
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.List;
 
 @RestController
@@ -29,19 +34,23 @@ public class QuizController {
 
     private final QuizService quizService;
     private final AuthUtil authUtil;
+    private final UserRepository userRepository;
+
 
     @GetMapping
     @Operation(summary = "List published quizzes with optional filters")
     public ResponseEntity<ApiResponse<PageResponse<QuizResponse>>> getQuizzes(
-            @RequestParam(required = false) Long subjectId,
-            @RequestParam(required = false) String type,
-            @RequestParam(required = false, defaultValue = "") String search,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
+                    @RequestParam(required = false) Long subjectId,
+                    @RequestParam(required = false) String type,
+                    @RequestParam(required = false, defaultValue = "") String search,
+                    @RequestParam(defaultValue = "0") int page,
+                    @RequestParam(defaultValue = "10") int size) {
 
-        return ResponseEntity.ok(
-                ApiResponse.success(
-                        quizService.getQuizzes(subjectId, type, search, page, size)));
+            User user = getCurrentUser();
+
+            return ResponseEntity.ok(
+                            ApiResponse.success(
+                                            quizService.getQuizzes(subjectId, type, search, page, size, user.getId())));
     }
 
     @GetMapping("/{id}")
@@ -59,7 +68,7 @@ public class QuizController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN','TEACHER')")
     @Operation(summary = "Create a new quiz (Admin)")
     public ResponseEntity<ApiResponse<QuizResponse>> create(
             @Valid @RequestBody CreateQuizRequest request,
@@ -74,7 +83,7 @@ public class QuizController {
     }
 
     @PutMapping("/{id}/publish")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN','TEACHER')")
     @Operation(summary = "Toggle publish status of a quiz (Admin)")
     public ResponseEntity<ApiResponse<QuizResponse>> togglePublish(@PathVariable Long id) {
         return ResponseEntity.ok(
@@ -82,11 +91,18 @@ public class QuizController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN','TEACHER')")
     @Operation(summary = "Delete a quiz (Admin)")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         quizService.delete(id);
         return ResponseEntity.ok(
                 ApiResponse.success("Quiz deleted", null));
     }
+
+    private User getCurrentUser() {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    String email = auth.getName();
+    return userRepository.findByEmail(email)
+            .orElseThrow(() -> new RuntimeException("User not found"));
+}
 }

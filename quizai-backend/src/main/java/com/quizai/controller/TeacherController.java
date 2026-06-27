@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -91,8 +92,8 @@ public class TeacherController {
     // ──── TEACHER QUESTIONS ────────────────────────────────────────
 
     @GetMapping("/questions")
-    public ResponseEntity<List<Question>> getMyQuestions() {
+    public ResponseEntity<List<QuestionResponse>> getMyQuestions() {
         User teacher = getCurrentUser();
         return ResponseEntity.ok(teacherService.getTeacherQuestions(teacher.getId()));
     }
-}
+}   

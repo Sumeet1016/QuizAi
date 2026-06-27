@@ -142,10 +142,45 @@ public class TeacherService {
 
     // ──── TEACHER QUESTIONS ────────────────────────────────────────
 
-    public List<Question> getTeacherQuestions(Long teacherId) {
-        return questionRepository.findByCreatedById(teacherId);
+    public List<QuestionResponse> getTeacherQuestions(Long teacherId) {
+        List<Question> questions = questionRepository.findByCreatedById(teacherId);
+        return questions.stream()
+                .map(this::toQuestionResponse)
+                .collect(Collectors.toList());
     }
 
+    private QuestionResponse toQuestionResponse(Question q) {
+        String chapterName = null;
+        String subjectName = null;
+
+        if (q.getChapter() != null) {
+            chapterName = q.getChapter().getName();
+            if (q.getChapter().getSubject() != null) {
+                subjectName = q.getChapter().getSubject().getName();
+            }
+        }
+
+        List<QuestionResponse.OptionResponse> options = q.getOptions().stream()
+                .map(opt -> QuestionResponse.OptionResponse.builder()
+                        .id(opt.getId())
+                        .optionText(opt.getOptionText())
+                        .optionLabel(opt.getOptionLabel())
+                        .isCorrect(opt.getIsCorrect())
+                        .build())
+                .collect(Collectors.toList());
+
+        return QuestionResponse.builder()
+                .id(q.getId())
+                .content(q.getContent())
+                .questionType(q.getQuestionType())
+                .difficulty(q.getDifficulty())
+                .explanation(q.getExplanation())
+                .topicTag(q.getTopicTag())
+                .chapterName(chapterName)
+                .subjectName(subjectName)
+                .options(options)
+                .build();
+    }
     // ──── HELPERS ──────────────────────────────────────────────────
 
     private String generateUniqueJoinCode() {
@@ -165,6 +200,7 @@ public class TeacherService {
     private ClassroomResponse mapToClassroomResponse(Classroom c) {
         List<StudentClassroom> enrollments = studentClassroomRepository.findByClassroomId(c.getId());
         List<ClassroomResponse.StudentInfo> students = enrollments.stream()
+        
                 .map(sc -> ClassroomResponse.StudentInfo.builder()
                         .id(sc.getStudent().getId())
                         .name(sc.getStudent().getName())
@@ -172,7 +208,8 @@ public class TeacherService {
                         .joinedAt(sc.getJoinedAt())
                         .build())
                 .collect(Collectors.toList());
-
+        List<TestAssignment> tests = testAssignmentRepository.findByClassroomIdAndIsActiveTrue(c.getId());
+        long testCount = tests.size();
         return ClassroomResponse.builder()
                 .id(c.getId())
                 .name(c.getName())
@@ -185,6 +222,7 @@ public class TeacherService {
                 .createdAt(c.getCreatedAt())
                 .studentCount((long) students.size())
                 .students(students)
+                .testCount(testCount)
                 .build();
     }
 

@@ -9,6 +9,8 @@ const navItems = [
   { path: "/teacher/classrooms", icon: "🏫", label: "Classrooms" },
   { path: "/teacher/questions", icon: "📝", label: "My Questions" },
   { path: "/teacher/tests", icon: "📋", label: "Assigned Tests" },
+  { path: "/teacher/quizzes", icon: "📋", label: "My Quizzes" }, // ← Add this
+  { path: "/teacher/create-quiz", icon: "➕", label: "Create Quiz" },
 ];
 
 export default function TeacherLayout() {

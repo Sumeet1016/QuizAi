@@ -12,6 +12,8 @@ public class QuestionResponse {
     private Long chapterId;
     private String chapterName;
     private String content;
+    private String topicTag; 
+    private String subjectName;
     private QuestionType questionType;
     private Difficulty difficulty;
     private String explanation;

@@ -1,82 +1,150 @@
-import { useEffect, useState } from "react";
-import { teacherApi, quizApi } from "../../api/index.js";
-import {
-  PageLoader,
-  EmptyState,
-  DifficultyBadge,
-} from "../../components/ui/index.jsx";
-import toast from "react-hot-toast";
+import { useState, useEffect } from 'react';
+import { teacherApi, questionApi, subjectsApi } from "../../api/index.js";
+import { PageLoader, EmptyState } from '../../components/ui/index.jsx';
+import clsx from 'clsx';
+import toast from 'react-hot-toast';
 
 export default function TeacherQuestions() {
   const [questions, setQuestions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [form, setForm] = useState({
-    content: "",
-    questionType: "MCQ",
-    difficulty: "EASY",
-    explanation: "",
-    topicTag: "",
-    chapterId: "",
+  const [subjects, setSubjects] = useState([]);
+  const [chapters, setChapters] = useState([]);
+  const [loadingChapters, setLoadingChapters] = useState(false);
+
+  const [formData, setFormData] = useState({
+    content: '',
+    questionType: 'MCQ',
+    difficulty: 'MEDIUM',
+    explanation: '',
+    topicTag: '',
+    subjectId: '',
+    chapterId: '',
     options: [
-      { optionText: "", isCorrect: false, optionLabel: "A" },
-      { optionText: "", isCorrect: false, optionLabel: "B" },
-      { optionText: "", isCorrect: false, optionLabel: "C" },
-      { optionText: "", isCorrect: false, optionLabel: "D" },
+      { optionText: '', optionLabel: 'A', isCorrect: false },
+      { optionText: '', optionLabel: 'B', isCorrect: false },
+      { optionText: '', optionLabel: 'C', isCorrect: false },
+      { optionText: '', optionLabel: 'D', isCorrect: false },
     ],
   });
 
+  // Fetch subjects
+  useEffect(() => {
+    subjectsApi.getAll()
+      .then(r => setSubjects(r.data.data ?? []))
+      .catch(() => {});
+  }, []);
+
+  // Fetch questions
   const fetchQuestions = () => {
     setLoading(true);
-    teacherApi
-      .getMyQuestions()
-      .then((r) => setQuestions(r.data.data ?? r.data ?? []))
-      .catch(() => toast.error("Failed to load questions"))
+    teacherApi.getMyQuestions()
+      .then(r => setQuestions(r.data.data ?? r.data ?? []))
+      .catch(() => toast.error('Failed to load questions'))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => {
-    fetchQuestions();
-  }, []);
+  useEffect(() => { fetchQuestions(); }, []);
+
+  // Fetch chapters when subject changes
+  const handleSubjectChange = (subjectId) => {
+    setFormData({ ...formData, subjectId, chapterId: '' });
+    if (!subjectId) {
+      setChapters([]);
+      return;
+    }
+    setLoadingChapters(true);
+    subjectsApi.getChapters(subjectId)
+      .then(r => setChapters(r.data.data ?? []))
+      .catch(() => setChapters([]))
+      .finally(() => setLoadingChapters(false));
+  };
 
   const handleOptionChange = (index, field, value) => {
-    const newOptions = [...form.options];
-    newOptions[index][field] = value;
-    setForm({ ...form, options: newOptions });
+    const newOptions = [...formData.options];
+    if (field === 'isCorrect') {
+      newOptions.forEach((opt, i) => {
+        opt.isCorrect = i === index;
+      });
+    } else {
+      newOptions[index][field] = value;
+    }
+    setFormData({ ...formData, options: newOptions });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    // Validation
+    if (!formData.content.trim()) {
+      toast.error('Please enter question text');
+      return;
+    }
+    if (!formData.chapterId) {
+      toast.error('Please select a chapter');
+      return;
+    }
+    if (!formData.topicTag.trim()) {
+      toast.error('Please enter a topic tag');
+      return;
+    }
+    const hasCorrect = formData.options.some(opt => opt.isCorrect);
+    if (!hasCorrect) {
+      toast.error('Please mark at least one option as correct');
+      return;
+    }
+    const allOptionsFilled = formData.options.every(opt => opt.optionText.trim());
+    if (!allOptionsFilled) {
+      toast.error('Please fill all option texts');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await quizApi.create({
-        ...form,
-        options: form.options.filter((o) => o.optionText.trim() !== ""),
-        chapterId: form.chapterId ? parseInt(form.chapterId) : null,
-      });
-      toast.success("Question created!");
+      const payload = {
+        content: formData.content,
+        questionType: formData.questionType,
+        difficulty: formData.difficulty,
+        explanation: formData.explanation || '',
+        topicTag: formData.topicTag,
+        chapterId: parseInt(formData.chapterId),
+        options: formData.options.map(opt => ({
+          optionText: opt.optionText,
+          optionLabel: opt.optionLabel,
+          isCorrect: opt.isCorrect,
+        })),
+      };
+
+      await questionApi.create(payload);  // Uses the same endpoint as admin
+      toast.success('Question added successfully!');
       setShowForm(false);
-      setForm({
-        content: "",
-        questionType: "MCQ",
-        difficulty: "EASY",
-        explanation: "",
-        topicTag: "",
-        chapterId: "",
-        options: [
-          { optionText: "", isCorrect: false, optionLabel: "A" },
-          { optionText: "", isCorrect: false, optionLabel: "B" },
-          { optionText: "", isCorrect: false, optionLabel: "C" },
-          { optionText: "", isCorrect: false, optionLabel: "D" },
-        ],
-      });
+      resetForm();
       fetchQuestions();
     } catch (err) {
-      toast.error(err.response?.data?.message || "Failed to create question");
+      toast.error(err.response?.data?.message || 'Failed to add question');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const resetForm = () => {
+    setFormData({
+      content: '',
+      questionType: 'MCQ',
+      difficulty: 'MEDIUM',
+      explanation: '',
+      topicTag: '',
+      subjectId: '',
+      chapterId: '',
+      options: [
+        { optionText: '', optionLabel: 'A', isCorrect: false },
+        { optionText: '', optionLabel: 'B', isCorrect: false },
+        { optionText: '', optionLabel: 'C', isCorrect: false },
+        { optionText: '', optionLabel: 'D', isCorrect: false },
+      ],
+    });
+    setChapters([]);
   };
 
   if (loading) return <PageLoader />;
@@ -84,50 +152,79 @@ export default function TeacherQuestions() {
   return (
     <div className="space-y-5">
       <div className="page-header">
-        <h1 className="text-2xl font-black text-slate-900 dark:text-white">
-          My Questions
-        </h1>
+        <h1 className="text-2xl font-black text-slate-900 dark:text-white">My Question Bank</h1>
         <button onClick={() => setShowForm(!showForm)} className="btn-primary">
-          {showForm ? "✕ Cancel" : "+ Add Question"}
+          {showForm ? '✕ Cancel' : '+ Add Question'}
         </button>
       </div>
 
-      {/* Create Form */}
+      {/* Add Question Form */}
       {showForm && (
         <div className="card p-6">
-          <form onSubmit={handleSubmit} className="space-y-4 max-w-2xl">
+          <h2 className="text-lg font-bold mb-4 text-slate-900 dark:text-white">Add New Question</h2>
+          <form onSubmit={handleSubmit} className="space-y-4 max-w-3xl">
+            {/* Question Text */}
             <div>
-              <label className="label">Question Content</label>
+              <label className="label">Question *</label>
               <textarea
-                value={form.content}
-                onChange={(e) => setForm({ ...form, content: e.target.value })}
-                required
-                placeholder="Enter the question"
+                value={formData.content}
+                onChange={e => setFormData({ ...formData, content: e.target.value })}
                 className="input"
                 rows={3}
+                placeholder="Enter your question here..."
               />
             </div>
+
+            {/* Subject */}
+            <div>
+              <label className="label">Subject *</label>
+              <select
+                value={formData.subjectId}
+                onChange={e => handleSubjectChange(e.target.value)}
+                className="input"
+              >
+                <option value="">Select Subject</option>
+                {subjects.map(s => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Chapter */}
+            <div>
+              <label className="label">Chapter *</label>
+              <select
+                value={formData.chapterId}
+                onChange={e => setFormData({ ...formData, chapterId: e.target.value })}
+                className="input"
+                disabled={!formData.subjectId || loadingChapters}
+              >
+                <option value="">Select Chapter</option>
+                {chapters.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              {loadingChapters && <p className="text-xs text-slate-400 mt-1">Loading chapters...</p>}
+            </div>
+
+            {/* Type & Difficulty */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="label">Question Type</label>
+                <label className="label">Type *</label>
                 <select
-                  value={form.questionType}
-                  onChange={(e) =>
-                    setForm({ ...form, questionType: e.target.value })
-                  }
+                  value={formData.questionType}
+                  onChange={e => setFormData({ ...formData, questionType: e.target.value })}
                   className="input"
                 >
-                  <option value="MCQ">MCQ</option>
+                  <option value="MCQ">Multiple Choice</option>
                   <option value="TRUE_FALSE">True/False</option>
                 </select>
               </div>
               <div>
-                <label className="label">Difficulty</label>
+                <label className="label">Difficulty *</label>
                 <select
-                  value={form.difficulty}
-                  onChange={(e) =>
-                    setForm({ ...form, difficulty: e.target.value })
-                  }
+                  value={formData.difficulty}
+                  onChange={e => setFormData({ ...formData, difficulty: e.target.value })}
                   className="input"
                 >
                   <option value="EASY">Easy</option>
@@ -136,117 +233,96 @@ export default function TeacherQuestions() {
                 </select>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="label">Topic Tag</label>
-                <input
-                  value={form.topicTag}
-                  onChange={(e) =>
-                    setForm({ ...form, topicTag: e.target.value })
-                  }
-                  required
-                  placeholder="e.g., algebra"
-                  className="input"
-                />
-              </div>
-              <div>
-                <label className="label">Chapter ID (optional)</label>
-                <input
-                  value={form.chapterId}
-                  onChange={(e) =>
-                    setForm({ ...form, chapterId: e.target.value })
-                  }
-                  placeholder="Chapter ID"
-                  className="input"
-                />
-              </div>
-            </div>
+
+            {/* Topic Tag */}
             <div>
-              <label className="label">Explanation</label>
+              <label className="label">Topic Tag *</label>
+              <input
+                value={formData.topicTag}
+                onChange={e => setFormData({ ...formData, topicTag: e.target.value })}
+                className="input"
+                placeholder="e.g., Newton's Laws, Photosynthesis"
+              />
+            </div>
+
+            {/* Explanation */}
+            <div>
+              <label className="label">Explanation (Optional)</label>
               <textarea
-                value={form.explanation}
-                onChange={(e) =>
-                  setForm({ ...form, explanation: e.target.value })
-                }
-                placeholder="Explanation (optional)"
+                value={formData.explanation}
+                onChange={e => setFormData({ ...formData, explanation: e.target.value })}
                 className="input"
                 rows={2}
+                placeholder="Explain why the answer is correct..."
               />
             </div>
 
             {/* Options */}
             <div>
-              <label className="label">Options</label>
+              <label className="label">Options *</label>
               <div className="space-y-2">
-                {form.options.map((opt, idx) => (
-                  <div key={idx} className="flex items-center gap-3">
-                    <span className="text-sm font-bold w-6">
-                      {opt.optionLabel}
-                    </span>
+                {formData.options.map((opt, idx) => (
+                  <div key={idx} className="flex gap-2 items-center">
+                    <span className="w-8 font-bold text-center">{opt.optionLabel}</span>
                     <input
+                      type="text"
                       value={opt.optionText}
-                      onChange={(e) =>
-                        handleOptionChange(idx, "optionText", e.target.value)
-                      }
-                      placeholder={`Option ${opt.optionLabel}`}
+                      onChange={e => handleOptionChange(idx, 'optionText', e.target.value)}
                       className="input flex-1"
+                      placeholder={`Option ${opt.optionLabel}`}
                     />
-                    <label className="flex items-center gap-1 text-sm cursor-pointer">
+                    <label className="flex items-center gap-1 cursor-pointer whitespace-nowrap">
                       <input
-                        type="checkbox"
+                        type="radio"
+                        name="correctOption"
                         checked={opt.isCorrect}
-                        onChange={(e) =>
-                          handleOptionChange(idx, "isCorrect", e.target.checked)
-                        }
+                        onChange={() => handleOptionChange(idx, 'isCorrect', true)}
                       />
-                      Correct
+                      <span className="text-sm">Correct</span>
                     </label>
                   </div>
                 ))}
               </div>
             </div>
 
-            <button type="submit" disabled={submitting} className="btn-primary">
-              {submitting ? "Creating..." : "Create Question"}
-            </button>
+            <div className="flex gap-3 pt-2">
+              <button type="submit" disabled={submitting} className="btn-primary">
+                {submitting ? 'Adding...' : 'Add Question'}
+              </button>
+              <button type="button" onClick={() => setShowForm(false)} className="btn-secondary">
+                Cancel
+              </button>
+            </div>
           </form>
         </div>
       )}
 
       {/* Questions List */}
-      {questions.length === 0 ? (
-        <EmptyState
-          emoji="📝"
-          title="No questions yet"
-          description="Add your first question"
-        />
+      {questions.length === 0 && !showForm ? (
+        <EmptyState emoji="📝" title="No questions yet" description="Add your first question to start building quizzes" />
       ) : (
-        <div className="space-y-3">
-          {questions.map((q) => (
-            <div key={q.id} className="card p-5">
-              <div className="flex items-start gap-3">
-                <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-2">
-                    <DifficultyBadge difficulty={q.difficulty} />
-                    <span className="badge bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 text-xs">
-                      {q.questionType}
-                    </span>
-                    <span className="badge bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 text-xs">
-                      {q.topicTag}
-                    </span>
-                  </div>
-                  <p className="text-sm font-medium text-slate-800 dark:text-slate-100">
-                    {q.content}
-                  </p>
-                  {q.explanation && (
-                    <p className="text-xs text-slate-400 mt-2">
-                      💡 {q.explanation}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
+        <div className="table-wrapper">
+          <table className="table">
+            <thead>
+              <tr><th>Question</th><th>Type</th><th>Difficulty</th><th>Topic</th></tr>
+            </thead>
+            <tbody>
+              {questions.map(q => (
+                <tr key={q.id}>
+                  <td className="max-w-md">
+                    <p className="text-sm font-medium text-slate-800 dark:text-slate-100 truncate">{q.content}</p>
+                  </td>
+                  <td><span className="badge bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300 text-xs">{q.questionType}</span></td>
+                  <td>
+                    <span className={clsx('badge text-xs',
+                      q.difficulty === 'EASY' ? 'badge-easy' : q.difficulty === 'MEDIUM' ? 'badge-medium' : 'badge-hard'
+                    )}>{q.difficulty}</span>
+                  </td>
+                  <td className="text-xs text-slate-400">{q.topicTag || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
