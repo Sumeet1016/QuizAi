@@ -2,7 +2,6 @@ package com.quizai.controller;
 
 import com.quizai.dto.request.*;
 import com.quizai.dto.response.*;
-import com.quizai.entity.Question;
 import com.quizai.entity.User;
 import com.quizai.repository.UserRepository;
 import com.quizai.service.TeacherService;
@@ -12,7 +11,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -20,7 +18,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/teacher")
-@PreAuthorize("hasRole('TEACHER')")
+@PreAuthorize("hasAnyRole('TEACHER','ADMIN','SUPER_ADMIN')")
 @RequiredArgsConstructor
 public class TeacherController {
 
@@ -38,6 +36,7 @@ public class TeacherController {
     // ──── CLASSROOM ────────────────────────────────────────────────
 
     @PostMapping("/classrooms")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<ClassroomResponse> createClassroom(
             @Valid @RequestBody ClassroomRequest request) {
         User teacher = getCurrentUser();
@@ -56,6 +55,7 @@ public class TeacherController {
     }
 
     @DeleteMapping("/classrooms/{id}")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<Map<String, String>> deactivateClassroom(@PathVariable Long id) {
         User teacher = getCurrentUser();
         teacherService.deactivateClassroom(teacher.getId(), id);
@@ -65,6 +65,7 @@ public class TeacherController {
     // ──── TEST ASSIGNMENT ──────────────────────────────────────────
 
     @PostMapping("/tests")
+    @PreAuthorize("hasRole('TEACHER')")
     public ResponseEntity<TestAssignmentResponse> assignTest(
             @Valid @RequestBody TestAssignmentRequest request) {
         User teacher = getCurrentUser();

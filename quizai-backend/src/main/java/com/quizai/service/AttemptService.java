@@ -3,23 +3,23 @@ package com.quizai.service;
 import com.quizai.dto.request.SubmitAttemptRequest;
 import com.quizai.dto.response.*;
 import com.quizai.entity.*;
-import com.quizai.entity.enums.NotificationType;
 import com.quizai.entity.enums.AttemptStatus;
-import com.quizai.exception.BadRequestException;
-import com.quizai.exception.ResourceNotFoundException;
-import com.quizai.repository.*;
+import com.quizai.repository.QuizAttemptRepository;
+import com.quizai.repository.QuizRepository;
+import com.quizai.repository.UserRepository;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 @Service
@@ -30,346 +30,869 @@ public class AttemptService {
 
     private final QuizAttemptRepository attemptRepository;
     private final QuizRepository quizRepository;
-    private final QuestionRepository questionRepository;
-    private final UserAnswerRepository answerRepository;
     private final UserRepository userRepository;
-    private final NotificationService notificationService;
-    private final TestSubmissionService testSubmissionService;
-    private final TestAssignmentRepository testAssignmentRepository;
-    private final StudentClassroomRepository studentClassroomRepository;
 
-    // ── START a quiz attempt ──────────────────────────────────────────────
+    // =========================================================
+    // START ATTEMPT
+    // =========================================================
+
+    @Transactional
     public QuizAttemptStartResponse startAttempt(Long quizId, Long userId) {
+
+        log.info(
+                "Starting quiz attempt. Quiz ID: {}, User ID: {}",
+                quizId,
+                userId
+        );
+
+        // -----------------------------------------------------
+        // 1. Find quiz
+        // -----------------------------------------------------
+
         Quiz quiz = quizRepository.findById(quizId)
-                .orElseThrow(() -> new ResourceNotFoundException("Quiz", quizId));
+                .orElseThrow(() ->
+                        new RuntimeException("Quiz not found with id: " + quizId)
+                );
 
+        // -----------------------------------------------------
+        // 2. Check existing active attempt
+        // -----------------------------------------------------
 
-                List<TestAssignment> assignments = testAssignmentRepository.findByQuizIdAndIsActiveTrue(quizId);
+        Optional<QuizAttempt> existingActive =
+                attemptRepository.findByUser_IdAndQuiz_IdAndStatus(
+                        userId,
+                        quizId,
+                        AttemptStatus.IN_PROGRESS
+                );
 
-                if (!assignments.isEmpty()) {
-                        // This quiz is classroom-restricted
-                        boolean hasAccess = assignments.stream().anyMatch(assignment -> studentClassroomRepository
-                                        .existsByStudentIdAndClassroomId(userId, assignment.getClassroom().getId()));
+        if (existingActive.isPresent()) {
 
-                        if (!hasAccess) {
-                                throw new BadRequestException("This test is not available to you");
-                        }
-                }
+            QuizAttempt existing = existingActive.get();
 
+            log.info(
+                    "Reusing existing active attempt: {} for user {} quiz {}",
+                    existing.getId(),
+                    userId,
+                    quizId
+            );
 
-        if (!Boolean.TRUE.equals(quiz.getIsPublished())) {
-            throw new BadRequestException("This quiz is not available");
+            return buildStartResponse(existing, quiz);
         }
 
-        if (attemptRepository.existsByUser_IdAndQuiz_IdAndStatus(
-                userId, quizId, AttemptStatus.IN_PROGRESS)) {
-            throw new BadRequestException(
-                    "You have an in-progress attempt for this quiz. Please submit it first.");
-        }
+        // -----------------------------------------------------
+        // 3. Find user
+        // -----------------------------------------------------
 
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new ResourceNotFoundException("User", userId));
+                .orElseThrow(() ->
+                        new RuntimeException("User not found with id: " + userId)
+                );
+
+        // -----------------------------------------------------
+        // 4. Create new attempt
+        // -----------------------------------------------------
 
         QuizAttempt attempt = QuizAttempt.builder()
                 .user(user)
                 .quiz(quiz)
                 .startedAt(LocalDateTime.now())
                 .status(AttemptStatus.IN_PROGRESS)
+                .answers(new ArrayList<>())
                 .build();
 
-        QuizAttempt saved = attemptRepository.save(attempt);
+        QuizAttempt savedAttempt = attemptRepository.save(attempt);
 
-        Double marksPerQuestion = resolveMarksPerQuestion(quiz);
-        AtomicInteger order = new AtomicInteger(1);
+        log.info(
+                "Created new quiz attempt: {} for user {} quiz {}",
+                savedAttempt.getId(),
+                userId,
+                quizId
+        );
 
-        List<QuizQuestionResponse> questions = quiz.getQuestions().stream()
-                .sorted(Comparator.comparing(Question::getId))
-                .map(q -> toQuizQuestionResponse(q, order.getAndIncrement(), false, marksPerQuestion))
-                .collect(Collectors.toList());
-
-        log.info("Attempt {} started for quiz {} by user {}", saved.getId(), quizId, userId);
-
-        return QuizAttemptStartResponse.builder()
-                .attemptId(saved.getId())
-                .quizId(quiz.getId())
-                .quizTitle(quiz.getTitle())
-                .durationMinutes(quiz.getDurationMinutes())
-                .totalQuestions(quiz.getTotalQuestions())
-                .marksPerQuestion(marksPerQuestion)
-                .negativeMarking(quiz.getNegativeMarking())
-                .questions(questions)
-                .startedAt(saved.getStartedAt())
-                .build();
+        return buildStartResponse(savedAttempt, quiz);
     }
 
-    // ── SUBMIT attempt ───────────────────────────────────────────────
-    public AttemptResultResponse submitAttempt(SubmitAttemptRequest request, Long userId) {
+    // =========================================================
+    // SUBMIT ATTEMPT
+    // =========================================================
 
-        QuizAttempt attempt = attemptRepository.findByIdAndUser_Id(request.getAttemptId(), userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
+    @Transactional
+    public AttemptResultResponse submitAttempt(
+            SubmitAttemptRequest request,
+            Long userId
+    ) {
 
-        if (attempt.getStatus() != AttemptStatus.IN_PROGRESS) {
-            throw new BadRequestException("This attempt has already been submitted");
+        if (request == null) {
+            throw new RuntimeException("Submit request cannot be null");
         }
+
+        if (request.getAttemptId() == null) {
+            throw new RuntimeException("Attempt ID is required");
+        }
+
+        Long attemptId = request.getAttemptId();
+
+        log.info(
+                "Submitting attempt {} for user {}",
+                attemptId,
+                userId
+        );
+
+        // =====================================================
+        // 1. FIND ATTEMPT
+        // =====================================================
+
+        QuizAttempt attempt = attemptRepository
+                .findByIdAndUser_Id(attemptId, userId)
+                .orElseThrow(() ->
+                        new RuntimeException(
+                                "Attempt not found or unauthorized"
+                        )
+                );
+
+        // =====================================================
+        // 2. VALIDATE ATTEMPT STATUS
+        // =====================================================
+
+        if (attempt.getStatus() == AttemptStatus.COMPLETED) {
+
+            log.warn(
+                    "Attempt {} has already been submitted",
+                    attemptId
+            );
+
+            throw new RuntimeException(
+                    "Attempt already submitted"
+            );
+        }
+
+        if (attempt.getStatus() == AttemptStatus.ABANDONED) {
+
+            log.warn(
+                    "Attempt {} is abandoned",
+                    attemptId
+            );
+
+            throw new RuntimeException(
+                    "Cannot submit abandoned attempt"
+            );
+        }
+
+        // =====================================================
+        // 3. GET QUIZ
+        // =====================================================
 
         Quiz quiz = attempt.getQuiz();
-        Double marksPerQuestion = resolveMarksPerQuestion(quiz);
 
-        Map<Long, Long> correctOptionMap = new HashMap<>();
-        quiz.getQuestions().forEach(q -> {
-            q.getOptions().stream()
-                    .filter(o -> Boolean.TRUE.equals(o.getIsCorrect()))
-                    .findFirst()
-                    .ifPresent(opt -> correctOptionMap.put(q.getId(), opt.getId()));
-        });
-
-        int correct = 0, wrong = 0, skipped = 0;
-        List<UserAnswer> userAnswers = new ArrayList<>();
-
-        for (SubmitAttemptRequest.AnswerItem entry : request.getAnswers()) {
-
-            Question question = questionRepository.findById(entry.getQuestionId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Question", entry.getQuestionId()));
-
-            boolean isSkipped = entry.getSelectedOptionId() == null;
-            boolean isCorrect = !isSkipped &&
-                    Objects.equals(entry.getSelectedOptionId(),
-                            correctOptionMap.get(entry.getQuestionId()));
-
-            UserAnswer ua = UserAnswer.builder()
-                    .attempt(attempt)
-                    .question(question)
-                    .isCorrect(isSkipped ? null : isCorrect)
-                    .timeSpentSeconds(entry.getTimeSpentSeconds())
-                    .build();
-
-            if (!isSkipped) {
-                QuestionOption opt = question.getOptions().stream()
-                        .filter(o -> o.getId().equals(entry.getSelectedOptionId()))
-                        .findFirst()
-                        .orElseThrow(() -> new BadRequestException("Invalid option ID"));
-
-                ua.setSelectedOption(opt);
-            }
-
-            userAnswers.add(ua);
-
-            if (isSkipped)
-                skipped++;
-            else if (isCorrect)
-                correct++;
-            else
-                wrong++;
+        if (quiz == null) {
+            throw new RuntimeException(
+                    "Quiz associated with attempt not found"
+            );
         }
 
-        double score = (correct * marksPerQuestion)
-                - (wrong * quiz.getNegativeMarking());
+        List<Question> questions = quiz.getQuestions();
 
-        double percentage = (quiz.getTotalMarks() != null && quiz.getTotalMarks() > 0)
-                ? ((double) correct * marksPerQuestion / quiz.getTotalMarks()) * 100
-                : 0;
+        if (questions == null) {
+            questions = new ArrayList<>();
+        }
 
-        int timeTaken = (int) ChronoUnit.SECONDS.between(
-                attempt.getStartedAt(), LocalDateTime.now());
+        // =====================================================
+        // 4. CREATE QUESTION MAP
+        // =====================================================
 
-        int rank = calculateRank(quiz.getId(), score);
+        Map<Long, Question> questionMap = questions
+                .stream()
+                .filter(Objects::nonNull)
+                .filter(q -> q.getId() != null)
+                .collect(Collectors.toMap(
+                        Question::getId,
+                        q -> q,
+                        (existing, replacement) -> existing
+                ));
 
-        attempt.setStatus(AttemptStatus.COMPLETED);
-        attempt.setSubmittedAt(LocalDateTime.now());
-        attempt.setTimeTakenSeconds(timeTaken);
-        attempt.setScore(score);
-        attempt.setCorrectCount(correct);
-        attempt.setWrongCount(wrong);
-        attempt.setSkippedCount(skipped);
+        // =====================================================
+        // 5. PREPARE ANSWERS
+        // =====================================================
+
+        List<UserAnswer> newAnswers = new ArrayList<>();
+
+        int correctCount = 0;
+        int wrongCount = 0;
+        int skippedCount = 0;
+
+        double totalScore = 0.0;
+
+        // Protect against null answers
+        List<SubmitAttemptRequest.AnswerRequest> submittedAnswers =
+                request.getAnswers() != null
+                        ? request.getAnswers()
+                        : Collections.emptyList();
+
+        // =====================================================
+        // 6. PROCESS EACH ANSWER
+        // =====================================================
+
+        for (SubmitAttemptRequest.AnswerRequest answerReq
+                : submittedAnswers) {
+
+            if (answerReq == null) {
+                continue;
+            }
+
+            if (answerReq.getQuestionId() == null) {
+
+                log.warn(
+                        "Skipping answer because questionId is null"
+                );
+
+                continue;
+            }
+
+            // -------------------------------------------------
+            // Find question
+            // -------------------------------------------------
+
+            Question question =
+                    questionMap.get(answerReq.getQuestionId());
+
+            if (question == null) {
+
+                log.warn(
+                        "Question {} does not belong to quiz {}",
+                        answerReq.getQuestionId(),
+                        quiz.getId()
+                );
+
+                continue;
+            }
+
+            // -------------------------------------------------
+            // Find correct option
+            // -------------------------------------------------
+
+            Long correctOptionId = null;
+
+            if (question.getOptions() != null) {
+
+                correctOptionId = question
+                        .getOptions()
+                        .stream()
+                        .filter(Objects::nonNull)
+                        .filter(option ->
+                                Boolean.TRUE.equals(
+                                        option.getIsCorrect()
+                                )
+                        )
+                        .map(QuestionOption::getId)
+                        .filter(Objects::nonNull)
+                        .findFirst()
+                        .orElse(null);
+            }
+
+            // -------------------------------------------------
+            // Selected option
+            // -------------------------------------------------
+
+            Long selectedOptionId =
+                    answerReq.getSelectedOptionId();
+
+            // -------------------------------------------------
+            // Determine correctness
+            // -------------------------------------------------
+
+            boolean isSkipped =
+                    selectedOptionId == null;
+
+            boolean isCorrect =
+                    !isSkipped
+                            && correctOptionId != null
+                            && correctOptionId.equals(
+                                    selectedOptionId
+                            );
+
+            // -------------------------------------------------
+            // Create UserAnswer
+            // -------------------------------------------------
+
+            UserAnswer userAnswer = UserAnswer.builder()
+                    .attempt(attempt)
+                    .question(question)
+                    .selectedOptionId(selectedOptionId)
+                    .isCorrect(isCorrect)
+                    .isSkipped(isSkipped)
+                    .build();
+
+            newAnswers.add(userAnswer);
+
+            // -------------------------------------------------
+            // Calculate score
+            // -------------------------------------------------
+
+            if (isSkipped) {
+
+                skippedCount++;
+
+            } else if (isCorrect) {
+
+                correctCount++;
+
+                // +4 for correct
+                totalScore += 4.0;
+
+            } else {
+
+                wrongCount++;
+
+                // -1 for wrong
+                totalScore -= 1.0;
+            }
+        }
+
+        // =====================================================
+        // 7. UPDATE MANAGED ANSWERS COLLECTION
+        // =====================================================
+        //
+        // IMPORTANT:
+        //
+        // NEVER DO:
+        //
+        // attempt.setAnswers(newAnswers);
+        //
+        // Because answers uses:
+        //
+        // cascade = ALL
+        // orphanRemoval = true
+        //
+        // Hibernate manages the existing collection.
+        //
+        // Replacing it causes:
+        //
+        // "A collection with cascade="all-delete-orphan"
+        // was no longer referenced..."
+        //
+        // =====================================================
+
+        attempt.getAnswers().clear();
+
+        for (UserAnswer answer : newAnswers) {
+
+            // Maintain both sides of relationship
+            answer.setAttempt(attempt);
+
+            attempt.getAnswers().add(answer);
+        }
+
+        // =====================================================
+        // 8. UPDATE ATTEMPT STATISTICS
+        // =====================================================
+
+        attempt.setCorrectCount(correctCount);
+
+        attempt.setWrongCount(wrongCount);
+
+        attempt.setSkippedCount(skippedCount);
+
+        attempt.setScore(totalScore);
+
+        // -----------------------------------------------------
+        // Calculate percentage safely
+        // -----------------------------------------------------
+
+        double percentage = 0.0;
+
+        if (!questions.isEmpty()) {
+
+            double maximumScore =
+                    questions.size() * 4.0;
+
+            percentage =
+                    (totalScore / maximumScore) * 100.0;
+        }
+
         attempt.setPercentage(percentage);
-        attempt.setRankAtTime(rank);
-        attempt.getAnswers().addAll(userAnswers);
+
+        // =====================================================
+        // 9. SET COMPLETED STATUS
+        // =====================================================
+
+        attempt.setStatus(
+                AttemptStatus.COMPLETED
+        );
+
+        attempt.setSubmittedAt(
+                LocalDateTime.now()
+        );
+
+        // =====================================================
+        // 10. CALCULATE TIME TAKEN
+        // =====================================================
+
+        if (attempt.getStartedAt() != null) {
+
+            long seconds = Duration
+                    .between(
+                            attempt.getStartedAt(),
+                            LocalDateTime.now()
+                    )
+                    .getSeconds();
+
+            attempt.setTimeTakenSeconds(
+                    (int) Math.max(seconds, 0)
+            );
+        }
+
+        // =====================================================
+        // 11. SAVE ATTEMPT
+        // =====================================================
+        //
+        // CascadeType.ALL will save UserAnswer objects.
+        //
+        // We DO NOT call:
+        //
+        // userAnswerRepository.saveAll(...)
+        //
+        // =====================================================
 
         attemptRepository.save(attempt);
 
-        User user = attempt.getUser();
+        // =====================================================
+        // 12. CALCULATE RANK
+        // =====================================================
 
-        notificationService.createNotification(
-                user,
-                "Quiz Completed 🎉",
-                String.format("You scored %.1f%% on %s", percentage, quiz.getTitle()),
-                NotificationType.SUCCESS);
+        int rank = calculateRank(
+                attempt.getQuiz().getId(),
+                attempt.getScore()
+        );
 
-        try {
-                testSubmissionService.recordSubmission(
-                                quiz.getId(),
+        attempt.setRankAtTime(rank);
+
+        // Save rank
+        attemptRepository.save(attempt);
+
+        // =====================================================
+        // 13. LOG SUCCESS
+        // =====================================================
+
+        log.info(
+                "✅ Attempt {} completed successfully. " +
+                        "Score: {}, Correct: {}, Wrong: {}, " +
+                        "Skipped: {}, Percentage: {}, Rank: {}",
+                attemptId,
+                totalScore,
+                correctCount,
+                wrongCount,
+                skippedCount,
+                percentage,
+                rank
+        );
+
+        // =====================================================
+        // 14. RETURN RESULT
+        // =====================================================
+
+        return buildResultResponse(attempt);
+    }
+
+    // =========================================================
+    // GET RESULT
+    // =========================================================
+
+    @Transactional(readOnly = true)
+    public AttemptResultResponse getResult(
+            Long attemptId,
+            Long userId
+    ) {
+
+        QuizAttempt attempt =
+                attemptRepository
+                        .findByIdAndUser_Id(
+                                attemptId,
+                                userId
+                        )
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "Attempt not found or unauthorized"
+                                )
+                        );
+
+        if (attempt.getStatus()
+                != AttemptStatus.COMPLETED) {
+
+            throw new RuntimeException(
+                    "Attempt not completed yet"
+            );
+        }
+
+        return buildResultResponse(attempt);
+    }
+
+    // =========================================================
+    // GET HISTORY
+    // =========================================================
+
+    @Transactional(readOnly = true)
+    public PageResponse<RecentAttemptResponse> getHistory(
+            Long userId,
+            int page,
+            int size
+    ) {
+
+        Pageable pageable =
+                PageRequest.of(page, size);
+
+        Page<QuizAttempt> attempts =
+                attemptRepository
+                        .findByUser_IdOrderByStartedAtDesc(
                                 userId,
-                                attempt.getId(),
-                                score,
-                                Math.max(0, percentage));
-        } catch (Exception e) {
-                log.warn("Failed to record test submission for tracking: {}", e.getMessage());
-        }
+                                pageable
+                        );
 
+        List<RecentAttemptResponse> content =
+                attempts
+                        .getContent()
+                        .stream()
+                        .map(this::buildRecentResponse)
+                        .collect(Collectors.toList());
 
-        List<AttemptResultResponse.AnswerReview> review = buildReview(userAnswers, correctOptionMap);
-
-        return AttemptResultResponse.builder()
-                        .attemptId(attempt.getId())
-                        .quizId(quiz.getId())
-                        .quizTitle(quiz.getTitle())
-                        .score(score)
-                        .percentage(Math.max(0, percentage))
-                        .correctCount(correct)
-                        .wrongCount(wrong)
-                        .skippedCount(skipped)
-                        .timeTakenSeconds(timeTaken)
-                        .rankAtTime(rank)
-                        .status(attempt.getStatus())
-                        .submittedAt(attempt.getSubmittedAt())
-                        .answerReviews(review)
-                        .build();
-    }
-
-    // ── other methods unchanged ───────────────────────────────────────────
-
-    @Transactional(readOnly = true)
-    public PageResponse<RecentAttemptResponse> getHistory(Long userId, int page, int size) {
-        Pageable pageable = PageRequest.of(page, size);
-        Page<QuizAttempt> attempts = attemptRepository.findByUser_IdOrderByStartedAtDesc(userId, pageable);
-
-        List<RecentAttemptResponse> list = attempts.getContent().stream()
-                .map(a -> RecentAttemptResponse.builder()
-                        .attemptId(a.getId())
-                        .quizTitle(a.getQuiz().getTitle())
-                        .subjectName(a.getQuiz().getSubject() != null
-                                ? a.getQuiz().getSubject().getName()
-                                : "General")
-                        .score(a.getScore() != null ? a.getScore() : 0)
-                        .percentage(a.getPercentage() != null ? a.getPercentage() : 0)
-                        .status(a.getStatus().name())
-                        .submittedAt(a.getSubmittedAt())
-                        .build())
-                .collect(Collectors.toList());
-
-        return PageResponse.<RecentAttemptResponse>builder()
-                .content(list)
-                .page(attempts.getNumber())
-                .size(attempts.getSize())
-                .totalElements(attempts.getTotalElements())
-                .totalPages(attempts.getTotalPages())
-                .last(attempts.isLast())
+        return PageResponse
+                .<RecentAttemptResponse>builder()
+                .content(content)
+                .pageNumber(attempts.getNumber())
+                .pageSize(attempts.getSize())
+                .totalElements(
+                        attempts.getTotalElements()
+                )
+                .totalPages(
+                        attempts.getTotalPages()
+                )
+                .last(
+                        attempts.isLast()
+                )
                 .build();
     }
 
-    @Transactional(readOnly = true)
-    public AttemptResultResponse getResult(Long attemptId, Long userId) {
-        QuizAttempt attempt = attemptRepository.findByIdAndUser_Id(attemptId, userId)
-                .orElseThrow(() -> new ResourceNotFoundException("Attempt not found"));
+    // =========================================================
+    // BUILD START RESPONSE
+    // =========================================================
 
-        if (attempt.getStatus() == AttemptStatus.IN_PROGRESS) {
-            throw new BadRequestException("Attempt is still in progress");
-        }
+    private QuizAttemptStartResponse buildStartResponse(
+            QuizAttempt attempt,
+            Quiz quiz
+    ) {
 
-        List<UserAnswer> answers = answerRepository.findByAttemptId(attemptId);
+        List<QuizAttemptStartResponse.QuestionDTO>
+                questionDTOs =
+                quiz.getQuestions()
+                        .stream()
+                        .map(q -> {
 
-        Map<Long, Long> correctOptionMap = new HashMap<>();
-        attempt.getQuiz().getQuestions().forEach(q -> q.getOptions().stream()
-                .filter(o -> Boolean.TRUE.equals(o.getIsCorrect()))
-                .findFirst()
-                .ifPresent(opt -> correctOptionMap.put(q.getId(), opt.getId())));
+                            List<QuizAttemptStartResponse.OptionDTO>
+                                    optionDTOs =
+                                    q.getOptions()
+                                            .stream()
+                                            .map(opt ->
+                                                    QuizAttemptStartResponse
+                                                            .OptionDTO
+                                                            .builder()
+                                                            .id(opt.getId())
+                                                            .optionText(
+                                                                    opt.getOptionText()
+                                                            )
+                                                            .optionLabel(
+                                                                    opt.getOptionLabel()
+                                                            )
+                                                            .build()
+                                            )
+                                            .collect(
+                                                    Collectors.toList()
+                                            );
 
-        return AttemptResultResponse.builder()
+                            return QuizAttemptStartResponse
+                                    .QuestionDTO
+                                    .builder()
+                                    .id(q.getId())
+                                    .content(q.getContent())
+                                    .questionType(
+                                            q.getQuestionType()
+                                    )
+                                    .difficulty(
+                                            q.getDifficulty()
+                                    )
+                                    .options(optionDTOs)
+                                    .build();
+                        })
+                        .collect(Collectors.toList());
+
+        return QuizAttemptStartResponse
+                .builder()
                 .attemptId(attempt.getId())
-                .quizId(attempt.getQuiz().getId())
-                .quizTitle(attempt.getQuiz().getTitle())
-                .score(attempt.getScore())
-                .percentage(attempt.getPercentage())
-                .correctCount(attempt.getCorrectCount())
-                .wrongCount(attempt.getWrongCount())
-                .skippedCount(attempt.getSkippedCount())
-                .timeTakenSeconds(attempt.getTimeTakenSeconds())
-                .rankAtTime(attempt.getRankAtTime() != null ? attempt.getRankAtTime() : 0)
-                .status(attempt.getStatus())
-                .submittedAt(attempt.getSubmittedAt())
-                .answerReviews(buildReview(answers, correctOptionMap))
+                .quizId(quiz.getId())
+                .quizTitle(quiz.getTitle())
+                .totalQuestions(
+                        quiz.getTotalQuestions()
+                )
+                .durationMinutes(
+                        quiz.getDurationMinutes()
+                )
+                .questions(questionDTOs)
+                .startedAt(attempt.getStartedAt())
                 .build();
     }
 
-    // ── helpers unchanged ───────────────────────────────────────────
+    // =========================================================
+    // BUILD RESULT RESPONSE
+    // =========================================================
 
-    private List<AttemptResultResponse.AnswerReview> buildReview(
-            List<UserAnswer> answers,
-            Map<Long, Long> correctMap) {
-        return answers.stream().map(ua -> {
+    private AttemptResultResponse buildResultResponse(
+            QuizAttempt attempt
+    ) {
 
-            List<QuestionResponse.OptionResponse> options = ua.getQuestion().getOptions().stream()
-                    .map(o -> QuestionResponse.OptionResponse.builder()
-                            .id(o.getId())
-                            .optionText(o.getOptionText())
-                            .optionLabel(o.getOptionLabel())
-                            .isCorrect(o.getIsCorrect())
-                            .build())
+        List<AttemptResultResponse.AnswerReview>
+                reviews = new ArrayList<>();
+
+        // -----------------------------------------------------
+        // Process answers
+        // -----------------------------------------------------
+
+        if (attempt.getAnswers() != null) {
+
+            reviews = attempt
+                    .getAnswers()
+                    .stream()
+                    .filter(Objects::nonNull)
+                    .map(ua -> {
+
+                        Question q =
+                                ua.getQuestion();
+
+                        if (q == null) {
+                            return null;
+                        }
+
+                        // -------------------------------------
+                        // Find correct option
+                        // -------------------------------------
+
+                        Long correctOptionId = null;
+
+                        if (q.getOptions() != null) {
+
+                            correctOptionId =
+                                    q.getOptions()
+                                            .stream()
+                                            .filter(Objects::nonNull)
+                                            .filter(option ->
+                                                    Boolean.TRUE.equals(
+                                                            option.getIsCorrect()
+                                                    )
+                                            )
+                                            .map(
+                                                    QuestionOption::getId
+                                            )
+                                            .filter(
+                                                    Objects::nonNull
+                                            )
+                                            .findFirst()
+                                            .orElse(null);
+                        }
+
+                        // -------------------------------------
+                        // Build option responses
+                        // -------------------------------------
+
+                        List<QuestionResponse.OptionResponse>
+                                optionResponses =
+                                new ArrayList<>();
+
+                        if (q.getOptions() != null) {
+
+                            optionResponses =
+                                    q.getOptions()
+                                            .stream()
+                                            .map(opt ->
+                                                    QuestionResponse
+                                                            .OptionResponse
+                                                            .builder()
+                                                            .id(opt.getId())
+                                                            .optionText(
+                                                                    opt.getOptionText()
+                                                            )
+                                                            .optionLabel(
+                                                                    opt.getOptionLabel()
+                                                            )
+                                                            .isCorrect(
+                                                                    opt.getIsCorrect()
+                                                            )
+                                                            .build()
+                                            )
+                                            .collect(
+                                                    Collectors.toList()
+                                            );
+                        }
+
+                        // -------------------------------------
+                        // Build answer review
+                        // -------------------------------------
+
+                        return AttemptResultResponse
+                                .AnswerReview
+                                .builder()
+                                .questionId(q.getId())
+                                .questionContent(
+                                        q.getContent()
+                                )
+                                .questionType(
+                                        q.getQuestionType()
+                                )
+                                .difficulty(
+                                        q.getDifficulty()
+                                )
+                                .explanation(
+                                        q.getExplanation()
+                                )
+                                .selectedOptionId(
+                                        ua.getSelectedOptionId()
+                                )
+                                .correctOptionId(
+                                        correctOptionId
+                                )
+                                .isCorrect(
+                                        ua.getIsCorrect()
+                                )
+                                .isSkipped(
+                                        ua.getIsSkipped()
+                                )
+                                .options(
+                                        optionResponses
+                                )
+                                .build();
+                    })
+                    .filter(Objects::nonNull)
                     .collect(Collectors.toList());
+        }
 
-            return AttemptResultResponse.AnswerReview.builder()
-                    .questionId(ua.getQuestion().getId())
-                    .questionContent(ua.getQuestion().getContent())
-                    .questionType(ua.getQuestion().getQuestionType())
-                    .difficulty(ua.getQuestion().getDifficulty())
-                    .selectedOptionId(ua.getSelectedOption() != null
-                            ? ua.getSelectedOption().getId()
-                            : null)
-                    .correctOptionId(correctMap.get(ua.getQuestion().getId()))
-                    .isCorrect(Boolean.TRUE.equals(ua.getIsCorrect()))
-                    .isSkipped(ua.getSelectedOption() == null)
-                    .isBookmarked(Boolean.TRUE.equals(ua.getIsBookmarked()))
-                    .explanation(ua.getQuestion().getExplanation())
-                    .options(options)
-                    .build();
-        }).collect(Collectors.toList());
-    }
+        // =====================================================
+        // BUILD FINAL RESULT
+        // =====================================================
 
-    private QuizQuestionResponse toQuizQuestionResponse(
-            Question question,
-            Integer orderIndex,
-            boolean revealAnswers,
-            Double marksPerQuestion) {
-        List<OptionResponse> options = question.getOptions().stream()
-                .map(o -> OptionResponse.builder()
-                        .id(o.getId())
-                        .optionText(o.getOptionText())
-                        .optionLabel(o.getOptionLabel())
-                        .correct(revealAnswers && Boolean.TRUE.equals(o.getIsCorrect()))
-                        .build())
-                .collect(Collectors.toList());
-
-        return QuizQuestionResponse.builder()
-                .questionId(question.getId())
-                .orderIndex(orderIndex)
-                .content(question.getContent())
-                .questionType(question.getQuestionType().name())
-                .difficulty(question.getDifficulty().name())
-                .marks(marksPerQuestion)
-                .options(options)
+        return AttemptResultResponse
+                .builder()
+                .attemptId(attempt.getId())
+                .quizId(
+                        attempt.getQuiz().getId()
+                )
+                .quizTitle(
+                        attempt.getQuiz().getTitle()
+                )
+                .score(
+                        attempt.getScore()
+                )
+                .correctCount(
+                        attempt.getCorrectCount()
+                )
+                .wrongCount(
+                        attempt.getWrongCount()
+                )
+                .skippedCount(
+                        attempt.getSkippedCount()
+                )
+                .percentage(
+                        attempt.getPercentage()
+                )
+                .timeTakenSeconds(
+                        attempt.getTimeTakenSeconds()
+                )
+                .rankAtTime(
+                        attempt.getRankAtTime()
+                )
+                .status(
+                        attempt.getStatus()
+                )
+                .submittedAt(
+                        attempt.getSubmittedAt()
+                )
+                .answerReviews(
+                        reviews
+                )
                 .build();
     }
 
-    private int calculateRank(Long quizId, double score) {
-        List<QuizAttempt> attempts = attemptRepository.findAll().stream()
-                .filter(a -> a.getQuiz() != null && Objects.equals(a.getQuiz().getId(), quizId))
-                .filter(a -> a.getStatus() == AttemptStatus.COMPLETED)
-                .collect(Collectors.toList());
+    // =========================================================
+    // BUILD HISTORY RESPONSE
+    // =========================================================
+
+    private RecentAttemptResponse buildRecentResponse(
+            QuizAttempt attempt
+    ) {
+
+        return RecentAttemptResponse
+                .builder()
+                .attemptId(
+                        attempt.getId()
+                )
+                .quizId(
+                        attempt.getQuiz().getId()
+                )
+                .quizTitle(
+                        attempt.getQuiz().getTitle()
+                )
+                .score(
+                        attempt.getScore()
+                )
+                .percentage(
+                        attempt.getPercentage()
+                )
+                .status(
+                        attempt.getStatus()
+                )
+                .submittedAt(
+                        attempt.getSubmittedAt()
+                )
+                .startedAt(
+                        attempt.getStartedAt()
+                )
+                .build();
+    }
+
+    // =========================================================
+    // CALCULATE RANK
+    // =========================================================
+
+    private int calculateRank(
+            Long quizId,
+            Double score
+    ) {
+
+        if (score == null) {
+            return 1;
+        }
+
+        List<QuizAttempt> allAttempts =
+                attemptRepository
+                        .findByQuizIdOrderByScore(
+                                quizId,
+                                PageRequest.of(0, 1000)
+                        );
 
         int rank = 1;
-        for (QuizAttempt a : attempts) {
-            if (a.getScore() != null && a.getScore() > score) {
+
+        for (QuizAttempt existingAttempt
+                : allAttempts) {
+
+            if (existingAttempt == null) {
+                continue;
+            }
+
+            if (existingAttempt.getScore() == null) {
+                continue;
+            }
+
+            // Higher score = better rank
+            if (existingAttempt.getScore() > score) {
                 rank++;
             }
         }
-        return rank;
-    }
 
-    private Double resolveMarksPerQuestion(Quiz quiz) {
-        if (quiz.getTotalQuestions() != null && quiz.getTotalQuestions() > 0
-                && quiz.getTotalMarks() != null) {
-            return (double) quiz.getTotalMarks() / quiz.getTotalQuestions();
-        }
-        return 0.0;
+        return rank;
     }
 }

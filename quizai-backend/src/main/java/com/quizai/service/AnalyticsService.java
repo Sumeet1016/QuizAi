@@ -1,222 +1,237 @@
 package com.quizai.service;
 
-import com.quizai.dto.response.AdminAnalyticsResponse;
-import com.quizai.dto.response.DashboardResponse;
-import com.quizai.entity.QuizAttempt;
+import com.quizai.dto.response.*;
+import com.quizai.entity.*;
+import com.quizai.entity.enums.AttemptStatus;
 import com.quizai.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.cache.annotation.Cacheable;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
-@Transactional(readOnly = true)
 public class AnalyticsService {
 
     private final QuizAttemptRepository attemptRepository;
     private final UserAnswerRepository answerRepository;
+    private final BookmarkRepository bookmarkRepository;
     private final UserRepository userRepository;
     private final QuizRepository quizRepository;
-    private final QuestionRepository questionRepository;
 
-    // ── STUDENT DASHBOARD ────────────────────────────────────────────────
-    @Cacheable(value = "dashboard", key = "#userId")
-    public DashboardResponse getDashboard(Long userId) {
-
-        List<QuizAttempt> allAttempts = attemptRepository.findByUser_IdOrderByStartedAtDesc(userId);
-        List<QuizAttempt> completedAttempts = allAttempts.stream()
-                .filter(a -> a.getStatus() == com.quizai.entity.enums.AttemptStatus.COMPLETED)
-                .collect(Collectors.toList());
-
-        int totalAttempts = completedAttempts.size();
-
-        double avgScore = completedAttempts.stream()
-                .mapToDouble(a -> a.getPercentage() != null ? a.getPercentage() : 0.0)
-                .average()
-                .orElse(0.0);
-
-        double bestScore = completedAttempts.stream()
-                .mapToDouble(a -> a.getPercentage() != null ? a.getPercentage() : 0.0)
-                .max()
-                .orElse(0.0);
-
-        Long totalSeconds = attemptRepository.findTotalTimeByUserId(userId);
-        long totalTimeSpentSeconds = totalSeconds != null ? totalSeconds : 0L;
-
-        // Subject-wise average
-        Map<String, Double> subjectWise = new LinkedHashMap<>();
-        completedAttempts.stream()
-                .filter(a -> a.getQuiz() != null)
-                .collect(Collectors.groupingBy(
-                        a -> a.getQuiz().getSubject() != null
-                                ? a.getQuiz().getSubject().getName()
-                                : "General",
-                        LinkedHashMap::new,
-                        Collectors.averagingDouble(a -> a.getPercentage() != null ? a.getPercentage() : 0.0)))
-                .forEach((subject, average) ->
-                        subjectWise.put(subject, Math.round(average * 10.0) / 10.0));
-
-        // Weak topics fallback: use weak-performing chapters from answered questions
-        List<String> weakTopics = answerRepository.findChapterPerformanceByUserId(userId).stream()
-                .filter(row -> row[0] != null)
-                .sorted(Comparator.comparingDouble(row -> {
-                    Number correct = (Number) row[1];
-                    Number total = (Number) row[2];
-                    if (total == null || total.doubleValue() == 0.0) {
-                        return Double.MAX_VALUE;
-                    }
-                    return correct.doubleValue() / total.doubleValue();
-                }))
+    // ─── FOR ADMIN CONTROLLER ──────────────────────────────────────────────
+    
+    /**
+     * Get platform-wide analytics for admin dashboard
+     */
+    public AdminAnalyticsResponse getAdminAnalytics() {
+        // Total users
+        long totalUsers = userRepository.count();
+        
+        // Total quizzes
+        long totalQuizzes = quizRepository.count();
+        
+        // Total attempts
+        long totalAttempts = attemptRepository.count();
+        
+        // Completed attempts
+        long completedAttempts = attemptRepository.countCompletedAttempts();
+        
+        // Average score across all attempts
+        Double averageScore = attemptRepository.findAveragePercentageByUserId(null);
+        
+        // Active users (users who attempted in last 7 days)
+        LocalDateTime weekAgo = LocalDateTime.now().minus(7, ChronoUnit.DAYS);
+        long activeUsers = attemptRepository.countDistinctUsersBySubmittedAtAfter(weekAgo);
+        
+        // Quizzes created in last 30 days
+        LocalDateTime monthAgo = LocalDateTime.now().minus(30, ChronoUnit.DAYS);
+        long newQuizzes = quizRepository.countByCreatedAtAfter(monthAgo);
+        
+        // Most popular quizzes
+        List<Object[]> popularQuizzes = attemptRepository.findMostPopularQuizzes();
+        List<AdminAnalyticsResponse.QuizStats> topQuizzes = popularQuizzes.stream()
                 .limit(5)
-                .map(row -> (String) row[0])
-                .collect(Collectors.toList());
-
-        // Recent attempts
-        List<DashboardResponse.RecentAttempt> recent = attemptRepository
-                .findByUser_IdOrderByStartedAtDesc(userId, PageRequest.of(0, 5))
-                .getContent()
-                .stream()
-                .map(a -> DashboardResponse.RecentAttempt.builder()
-                        .attemptId(a.getId())
-                        .quizId(a.getQuiz() != null ? a.getQuiz().getId() : null)
-                        .quizTitle(a.getQuiz() != null ? a.getQuiz().getTitle() : "Unknown Quiz")
-                        .subjectName(
-                                a.getQuiz() != null && a.getQuiz().getSubject() != null
-                                        ? a.getQuiz().getSubject().getName()
-                                        : "General")
-                        .score(a.getScore() != null ? a.getScore() : 0)
-                        .percentage(a.getPercentage() != null ? a.getPercentage() : 0)
-                        .status(a.getStatus().name())
-                        .totalTimeSpent(formatSeconds(a.getTimeTakenSeconds() != null ? a.getTimeTakenSeconds() : 0))
+                .map(row -> AdminAnalyticsResponse.QuizStats.builder()
+                        .quizId((Long) row[0])
+                        .quizTitle((String) row[1])
+                        .attemptCount((Long) row[2])
                         .build())
                 .collect(Collectors.toList());
-
-        int streak = calculateStreak(userId);
-
-        return DashboardResponse.builder()
-                .totalAttempts(totalAttempts)
-                .averageScore(Math.round(avgScore * 10.0) / 10.0)
-                .bestScore(Math.round(bestScore * 10.0) / 10.0)
-                .totalTimeSpentSeconds(totalTimeSpentSeconds)
-                .rank(1) // TODO: Redis leaderboard
-                .streak(streak)
-                .subjectWiseAverage(subjectWise)
-                .weakTopics(weakTopics)
-                .recentAttempts(recent)
-                .build();
-    }
-
-    // ── ADMIN ANALYTICS ──────────────────────────────────────────────────
-    @Cacheable(value = "adminAnalytics")
-    public AdminAnalyticsResponse getAdminAnalytics() {
-
-        long totalUsers = userRepository.count();
-        long totalAttempts = attemptRepository.count();
-        long totalQuestions = questionRepository.count();
-        long totalQuizzes = quizRepository.count();
-        List<QuizAttempt> allAttempts = attemptRepository.findAll();
-        List<com.quizai.entity.User> allUsers = userRepository.findAll();
-
-        // Correct active users (last 24h based on attempts)
-        LocalDateTime since = LocalDateTime.now().minusDays(1);
-        long activeToday = allAttempts.stream()
-                .filter(a -> a.getStartedAt() != null && !a.getStartedAt().isBefore(since))
-                .map(a -> a.getUser().getId())
-                .filter(Objects::nonNull)
-                .distinct()
-                .count();
-
-        // User registrations last 7 days (FIXED)
-        Map<String, Long> registrationsByDate = new LinkedHashMap<>();
-
+        
+        // Daily attempts (last 7 days)
+        List<AdminAnalyticsResponse.DailyStats> dailyStats = new ArrayList<>();
         for (int i = 6; i >= 0; i--) {
-            LocalDate date = LocalDate.now().minusDays(i);
-
-            LocalDateTime start = date.atStartOfDay();
-            LocalDateTime end = start.plusDays(1);
-
-            String label = date.toString();
-
-            registrationsByDate.put(label,
-                    allUsers.stream()
-                            .filter(u -> u.getCreatedAt() != null)
-                            .filter(u -> !u.getCreatedAt().isBefore(start) && u.getCreatedAt().isBefore(end))
-                            .count());
+            LocalDateTime day = LocalDateTime.now().minus(i, ChronoUnit.DAYS);
+            LocalDateTime nextDay = day.plus(1, ChronoUnit.DAYS);
+            long count = attemptRepository.countBySubmittedAtBetween(day, nextDay);
+            dailyStats.add(AdminAnalyticsResponse.DailyStats.builder()
+                    .date(day.toLocalDate().toString())
+                    .attempts(count)
+                    .build());
         }
-
-        double platformAvgScore = allAttempts.stream()
-                .filter(a -> a.getStatus() == com.quizai.entity.enums.AttemptStatus.COMPLETED)
-                .mapToDouble(a -> a.getPercentage() != null ? a.getPercentage() : 0.0)
-                .average()
-                .orElse(0.0);
-
-        Map<String, Long> attemptsBySubject = allAttempts.stream()
-                .filter(a -> a.getQuiz() != null)
-                .collect(Collectors.groupingBy(
-                        a -> a.getQuiz().getSubject() != null
-                                ? a.getQuiz().getSubject().getName()
-                                : "General",
-                        Collectors.counting()));
-
+        
         return AdminAnalyticsResponse.builder()
                 .totalUsers(totalUsers)
-                .activeUsersToday(activeToday)
-                .totalAttempts(totalAttempts)
-                .totalQuestions(totalQuestions)
                 .totalQuizzes(totalQuizzes)
-                .platformAvgScore(Math.round(platformAvgScore * 10.0) / 10.0)
-                .attemptsBySubject(attemptsBySubject)
-                .userRegistrationsByDate(registrationsByDate)
+                .totalAttempts(totalAttempts)
+                .completedAttempts(completedAttempts)
+                .averageScore(averageScore != null ? averageScore : 0.0)
+                .activeUsers(activeUsers)
+                .newQuizzes(newQuizzes)
+                .topQuizzes(topQuizzes)
+                .dailyStats(dailyStats)
                 .build();
     }
 
-    // ── STREAK LOGIC ─────────────────────────────────────────────────────
+    // ─── FOR ANALYTICS CONTROLLER ──────────────────────────────────────────
+    
+    /**
+     * Get student dashboard stats
+     */
+    public DashboardResponse getDashboard(Long userId) {
+        // ─── BASIC STATS ─────────────────────────────────────────────────
+        Double avgPercentage = attemptRepository.findAveragePercentageByUserId(userId);
+        Double bestPercentage = attemptRepository.findBestPercentageByUserId(userId);
+        Long totalTime = attemptRepository.findTotalTimeByUserId(userId);
+        Long totalAttempts = attemptRepository.countCompletedAttempts();
+        
+        // ─── ANSWER STATS ────────────────────────────────────────────────
+        Long correctCount = answerRepository.countCorrectAnswersByUserId(userId);
+        Long wrongCount = answerRepository.countWrongAnswersByUserId(userId);
+        Long skippedCount = answerRepository.countSkippedAnswersByUserId(userId);
+        
+        // ─── BOOKMARK STATS ──────────────────────────────────────────────
+        long bookmarkedCount = bookmarkRepository.countByUserId(userId);
+        
+        // ─── CURRENT STREAK ──────────────────────────────────────────────
+        int currentStreak = calculateStreak(userId);
+        
+        // ─── RANK ──────────────────────────────────────────────────────────
+        int rank = calculateRank(userId);
+        
+        // ─── CHAPTER PERFORMANCE (WEAK TOPICS) ──────────────────────────
+        List<String> weakTopics = getWeakTopics(userId);
+        
+        // ─── RECENT ATTEMPTS ──────────────────────────────────────────────
+        List<RecentAttemptResponse> recentAttempts = attemptRepository
+                .findTop5ByUserIdOrderBySubmittedAtDesc(userId)
+                .stream()
+                .map(this::toRecentAttemptResponse)
+                .collect(Collectors.toList());
+
+        return DashboardResponse.builder()
+                .averageScore(avgPercentage != null ? avgPercentage : 0.0)
+                .bestScore(bestPercentage != null ? bestPercentage : 0.0)
+                .totalTimeSpent(totalTime != null ? totalTime : 0L)
+                .totalAttempts(totalAttempts)
+                .correctAnswers(correctCount != null ? correctCount : 0L)
+                .wrongAnswers(wrongCount != null ? wrongCount : 0L)
+                .skippedAnswers(skippedCount != null ? skippedCount : 0L)
+                .bookmarkedQuestions(bookmarkedCount)
+                .currentStreak(currentStreak)
+                .rank(rank)
+                .weakTopics(weakTopics)
+                .recentAttempts(recentAttempts)
+                .build();
+    }
+
+    // ─── PRIVATE HELPER METHODS ──────────────────────────────────────────
+
     private int calculateStreak(Long userId) {
-
-        List<QuizAttempt> attempts = attemptRepository.findByUser_IdOrderByStartedAtDesc(userId);
-
-        if (attempts.isEmpty())
+        List<LocalDateTime> submittedDates = attemptRepository
+                .findSubmittedDatesByUserId(userId);
+        
+        if (submittedDates == null || submittedDates.isEmpty()) {
             return 0;
-
-        Set<LocalDate> activeDates = attempts.stream()
-                .map(a -> a.getSubmittedAt() != null
-                        ? a.getSubmittedAt().toLocalDate()
-                        : null)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-
+        }
+        
         int streak = 0;
-        LocalDate today = LocalDate.now();
-
-        // If no attempt today → start from yesterday
-        if (!activeDates.contains(today)) {
-            today = today.minusDays(1);
+        LocalDateTime currentDate = LocalDateTime.now().toLocalDate().atStartOfDay();
+        
+        for (LocalDateTime date : submittedDates) {
+            LocalDateTime attemptDate = date.toLocalDate().atStartOfDay();
+            long daysDiff = ChronoUnit.DAYS.between(attemptDate, currentDate);
+            
+            if (daysDiff == streak) {
+                streak++;
+            } else if (daysDiff > streak) {
+                break;
+            }
         }
-
-        while (activeDates.contains(today)) {
-            streak++;
-            today = today.minusDays(1);
-        }
-
+        
         return streak;
     }
 
-    // ── FORMAT TIME ──────────────────────────────────────────────────────
-    private String formatSeconds(long totalSeconds) {
-        long hours = totalSeconds / 3600;
-        long minutes = (totalSeconds % 3600) / 60;
+    private int calculateRank(Long userId) {
+        // Get all users ranked by average score
+        List<Object[]> leaderboard = attemptRepository.findLeaderboardData(null);
+        
+        int rank = 1;
+        for (Object[] row : leaderboard) {
+            Long userIdFromRow = (Long) row[0];
+            if (userIdFromRow.equals(userId)) {
+                return rank;
+            }
+            rank++;
+        }
+        return rank;
+    }
 
-        if (hours > 0)
-            return hours + "h " + minutes + "m";
-        return minutes + "m";
+    private List<String> getWeakTopics(Long userId) {
+        try {
+            List<Object[]> results = answerRepository.findChapterPerformanceByUserId(userId);
+            
+            if (results == null || results.isEmpty()) {
+                return List.of("No data available");
+            }
+
+            return results.stream()
+                    .filter(row -> row != null && row.length >= 3)
+                    .filter(row -> row[0] != null)
+                    .sorted(Comparator.comparingDouble(row -> {
+                        try {
+                            Number correct = (Number) row[1];
+                            Number total = (Number) row[2];
+                            if (total == null || total.doubleValue() == 0.0) {
+                                return Double.MAX_VALUE;
+                            }
+                            return correct.doubleValue() / total.doubleValue();
+                        } catch (Exception e) {
+                            return Double.MAX_VALUE;
+                        }
+                    }))
+                    .limit(5)
+                    .map(row -> {
+                        try {
+                            return (String) row[0];
+                        } catch (Exception e) {
+                            return "Unknown";
+                        }
+                    })
+                    .collect(Collectors.toList());
+
+        } catch (Exception e) {
+            log.error("Error getting weak topics for user {}: {}", userId, e.getMessage());
+            return List.of("Unable to calculate weak topics");
+        }
+    }
+
+    private RecentAttemptResponse toRecentAttemptResponse(QuizAttempt attempt) {
+        return RecentAttemptResponse.builder()
+                .attemptId(attempt.getId())
+                .quizId(attempt.getQuiz().getId())
+                .quizTitle(attempt.getQuiz().getTitle())
+                .score(attempt.getScore())
+                .percentage(attempt.getPercentage())
+                .status(attempt.getStatus())
+                .submittedAt(attempt.getSubmittedAt())
+                .startedAt(attempt.getStartedAt())
+                .build();
     }
 }

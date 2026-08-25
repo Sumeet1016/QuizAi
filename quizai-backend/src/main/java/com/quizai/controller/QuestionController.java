@@ -69,8 +69,8 @@ public class QuestionController {
 
         return ResponseEntity.ok(ApiResponse.success(PageResponse.<QuestionResponse>builder()
                 .content(questions.getContent().stream().map(this::toResponse).collect(Collectors.toList()))
-                .page(questions.getNumber())
-                .size(questions.getSize())
+                .pageNumber(questions.getNumber())
+                .pageSize(questions.getSize())
                 .totalElements(questions.getTotalElements())
                 .totalPages(questions.getTotalPages())
                 .last(questions.isLast())

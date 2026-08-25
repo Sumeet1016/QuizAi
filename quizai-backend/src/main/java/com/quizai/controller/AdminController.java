@@ -56,8 +56,8 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.success(
             PageResponse.<UserSummaryResponse>builder()
                 .content(list)
-                .page(users.getNumber())
-                .size(users.getSize())
+                .pageNumber(users.getNumber())
+                .pageSize(users.getSize())
                 .totalElements(users.getTotalElements())
                 .totalPages(users.getTotalPages())
                 .last(users.isLast())

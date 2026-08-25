@@ -1,274 +1,697 @@
-import { useEffect, useCallback, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+
 import {
   startAttempt,
   submitAttempt,
-  setAnswer,
-  setCurrentIdx,
   clearAttempt,
-} from "../../store/slices/attemptSlice";
-import { useTimer } from '../../hooks/index.js';
-import { PageLoader, ConfirmDialog } from '../../components/ui/index.jsx';
-import { formatTime } from '../../utils/formatters.js';
-import clsx from 'clsx';
-import toast from 'react-hot-toast';
+} from '../../store/slices/attemptSlice';
+
+import { PageLoader } from '../../components/ui';
+import { formatTime } from '../../utils/formatters';
+import { toast } from 'react-toastify';
 
 export default function QuizAttempt() {
-  const { id: quizId }  = useParams();
-  const dispatch        = useDispatch();
-  const navigate        = useNavigate();
-  const [showConfirm, setShowConfirm] = useState(false);
+  // IMPORTANT:
+  // App.jsx uses path="quiz/:id"
+  // Therefore React Router gives us "id", not "quizId".
+  const { id: quizId } = useParams();
 
-  const { quizData, attemptId, answers, currentIdx, loading, submitting } =
-    useSelector(s => s.attempt);
+  const navigate = useNavigate();
+  const dispatch = useDispatch();
 
-  // ── Start attempt on mount ────────────────────────────────────────────
+  const {
+    currentAttempt,
+    loading,
+    error,
+    submitting,
+    submitted,
+  } = useSelector((state) => state.attempt);
+
+  const [answers, setAnswers] = useState({});
+  const [timeLeft, setTimeLeft] = useState(null);
+  const [hasStarted, setHasStarted] = useState(false);
+
+  // Prevent duplicate API call
+  const initializedQuiz = useRef(null);
+
+  // Prevent duplicate submit
+  const submitCalled = useRef(false);
+
+  // ============================================================
+  // START ATTEMPT
+  // ============================================================
+
   useEffect(() => {
-    dispatch(clearAttempt());
-    dispatch(startAttempt(quizId));
-    return () => {}; // don't clear on unmount — allow tab navigation
+    if (!quizId) {
+      console.error('QuizAttempt: quizId is missing');
+      return;
+    }
+
+    // Prevent duplicate request
+    if (initializedQuiz.current === quizId) {
+      return;
+    }
+
+    initializedQuiz.current = quizId;
+
+    const initQuiz = async () => {
+      try {
+        console.log(
+          'Starting quiz attempt for quizId:',
+          quizId
+        );
+
+        const result = await dispatch(
+          startAttempt(Number(quizId))
+        ).unwrap();
+
+        console.log(
+          'START ATTEMPT RESPONSE:',
+          result
+        );
+
+        if (!result) {
+          throw new Error(
+            'Backend returned empty attempt data'
+          );
+        }
+
+        setHasStarted(true);
+
+        // Backend returns durationMinutes
+        if (result.durationMinutes != null) {
+          setTimeLeft(
+            Number(result.durationMinutes) * 60
+          );
+        }
+
+        // Fallback if backend uses duration
+        else if (result.duration != null) {
+          setTimeLeft(
+            Number(result.duration) * 60
+          );
+        }
+
+        else {
+          console.warn(
+            'No duration returned by backend'
+          );
+        }
+
+      } catch (err) {
+        console.error(
+          'Failed to start quiz:',
+          err
+        );
+
+        const message =
+          typeof err === 'string'
+            ? err
+            : err?.message ||
+              'Failed to start quiz';
+
+        toast.error(message);
+
+        // Allow retry
+        initializedQuiz.current = null;
+      }
+    };
+
+    initQuiz();
+
+    /*
+      IMPORTANT:
+
+      Do NOT call clearAttempt() here.
+
+      React StrictMode can execute the effect cleanup
+      during development and clearing the attempt here
+      can erase the newly created attempt.
+    */
   }, [quizId, dispatch]);
 
-  // ── Auto-submit when timer expires ────────────────────────────────────
-  const handleExpire = useCallback(() => {
-    toast('⏰ Time is up! Submitting automatically…', { icon: '⏱️' });
-    handleSubmit(true);
-  }, [attemptId, answers]);
+  // ============================================================
+  // TIMER
+  // ============================================================
 
-  const durationSeconds = (quizData?.durationMinutes ?? 60) * 60;
-  const timer = useTimer(durationSeconds, handleExpire);
-
-  // Start timer once quiz loads
   useEffect(() => {
-    if (quizData && !timer.isRunning) timer.start();
-  }, [quizData]);
-
-  const handleSubmit = useCallback(async (forced = false) => {
-    if (!attemptId) return;
-    timer.pause();
-
-    const answerList = Object.entries(answers).map(([qId, a]) => ({
-      questionId:       Number(qId),
-      selectedOptionId: a.selectedOptionId,
-      timeSpentSeconds: a.timeSpentSeconds ?? 0,
-    }));
-
-    const result = await dispatch(submitAttempt({ attemptId, answers: answerList }));
-    if (submitAttempt.fulfilled.match(result)) {
-      navigate(`/result/${attemptId}`, { replace: true });
+    if (
+      !hasStarted ||
+      timeLeft === null ||
+      timeLeft <= 0
+    ) {
+      return;
     }
-  }, [attemptId, answers, dispatch, navigate, timer]);
 
-  const questions = quizData?.questions ?? [];
-  const current   = questions[currentIdx];
+    const timer = setInterval(() => {
+      setTimeLeft((previous) => {
+        if (previous === null) {
+          return null;
+        }
 
-  if (loading) return <PageLoader />;
-  if (!quizData) return (
-    <div className="text-center py-20 text-slate-500">Failed to load quiz. <span className="text-primary-600 cursor-pointer" onClick={() => navigate(-1)}>Go back</span></div>
+        if (previous <= 1) {
+          clearInterval(timer);
+
+          // Automatically submit when time expires
+          handleSubmit(true);
+
+          return 0;
+        }
+
+        return previous - 1;
+      });
+    }, 1000);
+
+    return () => {
+      clearInterval(timer);
+    };
+  }, [hasStarted, timeLeft]);
+
+  // ============================================================
+  // SELECT ANSWER
+  // ============================================================
+
+  const handleAnswerSelect = useCallback(
+    (questionId, optionId) => {
+      setAnswers((previous) => ({
+        ...previous,
+        [questionId]: optionId,
+      }));
+    },
+    []
   );
 
-  const answeredCount  = Object.keys(answers).length;
-  const skippedCount   = questions.length - answeredCount;
+  // ============================================================
+  // SUBMIT QUIZ
+  // ============================================================
 
-  // ── Timer colour ──────────────────────────────────────────────────────
-  const timerColor = timer.urgency === 'danger'
-    ? 'text-red-500 bg-red-50 dark:bg-red-900/20'
-    : timer.urgency === 'warning'
-    ? 'text-amber-500 bg-amber-50 dark:bg-amber-900/20'
-    : 'text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20';
+  const handleSubmit = useCallback(
+    async (isTimeout = false) => {
+      if (submitCalled.current) {
+        return;
+      }
 
-  return (
-    <div className="space-y-4">
-      {/* ── Top bar ──────────────────────────────────────────────────── */}
-      <div className="card p-4 flex items-center justify-between gap-4">
-        <div>
-          <h2 className="font-bold text-slate-900 dark:text-slate-100 text-sm leading-tight">
-            {quizData.quizTitle}
+      if (submitting || submitted) {
+        return;
+      }
+
+      if (!currentAttempt) {
+        toast.error(
+          'No active attempt found.'
+        );
+
+        console.error(
+          'currentAttempt is null'
+        );
+
+        return;
+      }
+
+      const attemptId =
+        currentAttempt.attemptId;
+
+      if (!attemptId) {
+        toast.error(
+          'Attempt ID is missing.'
+        );
+
+        console.error(
+          'Invalid attempt:',
+          currentAttempt
+        );
+
+        return;
+      }
+
+      const questions =
+        currentAttempt.questions || [];
+
+      const totalQuestions =
+        questions.length;
+
+      const answeredCount =
+        Object.keys(answers).length;
+
+      // Ask confirmation if not all questions answered
+      if (
+        !isTimeout &&
+        answeredCount < totalQuestions
+      ) {
+        const confirmed = window.confirm(
+          `You've answered ${answeredCount}/${totalQuestions} questions.\n\nDo you want to submit anyway?`
+        );
+
+        if (!confirmed) {
+          return;
+        }
+      }
+
+      // Convert answers into backend format
+      const answerList = Object.entries(
+        answers
+      ).map(
+        ([questionId, optionId]) => ({
+          questionId: Number(questionId),
+
+          selectedOptionId:
+            optionId !== null &&
+            optionId !== undefined
+              ? Number(optionId)
+              : null,
+        })
+      );
+
+      console.log(
+        'Submitting attempt:',
+        {
+          attemptId,
+          answers: answerList,
+        }
+      );
+
+      submitCalled.current = true;
+
+      try {
+        const result = await dispatch(
+          submitAttempt({
+            attemptId,
+            answers: answerList,
+          })
+        ).unwrap();
+
+        console.log(
+          'SUBMIT RESPONSE:',
+          result
+        );
+
+        toast.success(
+          isTimeout
+            ? 'Time is up! Quiz submitted.'
+            : 'Quiz submitted successfully!'
+        );
+
+        navigate(
+          `/result/${attemptId}`
+        );
+
+      } catch (err) {
+        console.error(
+          'Submit failed:',
+          err
+        );
+
+        const message =
+          typeof err === 'string'
+            ? err
+            : err?.message ||
+              'Failed to submit quiz';
+
+        toast.error(message);
+
+        // Allow another submission attempt
+        submitCalled.current = false;
+      }
+    },
+    [
+      currentAttempt,
+      answers,
+      submitting,
+      submitted,
+      dispatch,
+      navigate,
+    ]
+  );
+
+  // ============================================================
+  // LOADING
+  // ============================================================
+
+  if (loading) {
+    return <PageLoader />;
+  }
+
+  // ============================================================
+  // ERROR
+  // ============================================================
+
+  if (error && !currentAttempt) {
+    return (
+      <div className="max-w-xl mx-auto p-6">
+        <div className="card p-6 text-center">
+
+          <h2 className="text-xl font-bold text-red-600 mb-3">
+            Unable to Start Quiz
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            {questions.length} questions · +{quizData.marksPerQuestion} / -{quizData.negativeMarking}
-          </p>
-        </div>
 
-        {/* Progress bar */}
-        <div className="flex-1 max-w-xs hidden sm:block">
-          <div className="flex justify-between text-xs text-slate-400 mb-1">
-            <span>{answeredCount} answered</span>
-            <span>{skippedCount} pending</span>
-          </div>
-          <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700">
-            <div className="h-full rounded-full bg-primary-600 transition-all duration-300"
-              style={{ width: `${(answeredCount / questions.length) * 100}%` }} />
-          </div>
-        </div>
-
-        {/* Timer */}
-        <div className={clsx('flex items-center gap-2 px-4 py-2 rounded-xl font-black text-lg tabular-nums', timerColor)}>
-          ⏱ {timer.formatted}
-        </div>
-
-        <button onClick={() => setShowConfirm(true)} className="btn-danger text-sm py-2 px-4">
-          Submit
-        </button>
-      </div>
-
-      {/* ── Main content ─────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_220px] gap-4">
-
-        {/* Question panel */}
-        <div className="card p-6">
-          {/* Question header */}
-          <div className="flex items-start justify-between mb-5">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-primary-100 dark:bg-primary-900/30 text-primary-700 dark:text-primary-400 font-black text-sm flex items-center justify-center">
-                {currentIdx + 1}
-              </div>
-              <div>
-                <span className="text-xs text-slate-400 font-medium">Question {currentIdx + 1} of {questions.length}</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className={clsx('badge', {
-                'badge-easy':   current?.difficulty === 'EASY',
-                'badge-medium': current?.difficulty === 'MEDIUM',
-                'badge-hard':   current?.difficulty === 'HARD',
-              })}>{current?.difficulty}</span>
-              <span className="badge bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">+{current?.marks ?? 4} marks</span>
-            </div>
-          </div>
-
-          {/* Question text */}
-          <p className="text-slate-800 dark:text-slate-100 text-base leading-relaxed font-medium mb-6">
-            {current?.content}
+          <p className="text-slate-600 mb-5">
+            {error}
           </p>
 
-          {/* Options */}
-          <div className="space-y-3">
-            {current?.options?.map((opt) => {
-              const isSelected = answers[current.questionId]?.selectedOptionId === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  onClick={() => dispatch(setAnswer({
-                    questionId:       current.questionId,
-                    selectedOptionId: opt.id,
-                    timeSpentSeconds: 0,
-                  }))}
-                  className={clsx(
-                    'w-full flex items-center gap-4 px-4 py-3.5 rounded-xl border-2 text-sm text-left transition-all duration-150 font-medium',
-                    isSelected
-                      ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20 text-primary-700 dark:text-primary-300'
-                      : 'border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 hover:border-primary-300 hover:bg-primary-50/50 dark:hover:bg-primary-900/10 text-slate-700 dark:text-slate-300'
-                  )}
-                >
-                  <span className={clsx(
-                    'w-7 h-7 rounded-lg flex items-center justify-center text-xs font-black shrink-0 transition-colors',
-                    isSelected ? 'bg-primary-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400'
-                  )}>{opt.optionLabel}</span>
-                  {opt.optionText}
-                </button>
-              );
-            })}
-          </div>
+          <div className="flex justify-center gap-3">
 
-          {/* Clear selection */}
-          {answers[current?.questionId] && (
             <button
               onClick={() => {
-                const updated = { ...answers };
-                delete updated[current.questionId];
-                dispatch(setAnswer({ questionId: current.questionId, selectedOptionId: null }));
+                initializedQuiz.current = null;
+                window.location.reload();
               }}
-              className="mt-3 text-xs text-slate-400 hover:text-red-500 transition-colors"
-            >✕ Clear selection</button>
-          )}
+              className="btn-primary"
+            >
+              Try Again
+            </button>
 
-          {/* Navigation */}
-          <div className="flex justify-between mt-8 pt-5 border-t border-slate-100 dark:border-slate-700">
-            <button
-              onClick={() => dispatch(setCurrentIdx(currentIdx - 1))}
-              disabled={currentIdx === 0}
-              className="btn-secondary py-2 px-5 text-sm disabled:opacity-40"
-            >← Previous</button>
+            <Link
+              to="/quizzes"
+              className="btn-secondary"
+            >
+              Back to Quizzes
+            </Link>
 
-            {currentIdx < questions.length - 1 ? (
-              <button
-                onClick={() => dispatch(setCurrentIdx(currentIdx + 1))}
-                className="btn-primary py-2 px-5 text-sm"
-              >Next →</button>
-            ) : (
-              <button onClick={() => setShowConfirm(true)} className="btn-primary py-2 px-5 text-sm bg-emerald-600 hover:opacity-90">
-                ✓ Finish Quiz
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Question palette */}
-        <div className="card p-4 h-fit sticky top-4">
-          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-3">
-            Question Palette
-          </p>
-          <div className="grid grid-cols-5 gap-1.5 mb-4">
-            {questions.map((q, i) => {
-              const isAnswered = !!answers[q.questionId];
-              const isCurrent  = i === currentIdx;
-              return (
-                <button
-                  key={q.questionId}
-                  onClick={() => dispatch(setCurrentIdx(i))}
-                  className={clsx(
-                    'aspect-square rounded-lg text-xs font-bold transition-all border-2',
-                    isCurrent
-                      ? 'border-primary-600 bg-primary-600 text-white scale-110'
-                      : isAnswered
-                      ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400'
-                      : 'border-slate-200 dark:border-slate-600 text-slate-400 dark:text-slate-500 hover:border-primary-300'
-                  )}
-                >{i + 1}</button>
-              );
-            })}
-          </div>
-
-          {/* Legend */}
-          <div className="space-y-1.5 text-xs">
-            {[
-              ['bg-primary-600', 'Current'],
-              ['bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-400', 'Answered'],
-              ['bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-600', 'Not visited'],
-            ].map(([cls, label]) => (
-              <div key={label} className="flex items-center gap-2 text-slate-500">
-                <div className={clsx('w-4 h-4 rounded', cls)} />
-                <span>{label}</span>
-              </div>
-            ))}
-          </div>
-
-          {/* Summary counts */}
-          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700 space-y-1 text-xs">
-            <div className="flex justify-between text-slate-600 dark:text-slate-300">
-              <span>Answered</span><span className="font-bold text-emerald-600">{answeredCount}</span>
-            </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-300">
-              <span>Not answered</span><span className="font-bold text-slate-500">{skippedCount}</span>
-            </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-300">
-              <span>Total</span><span className="font-bold">{questions.length}</span>
-            </div>
           </div>
         </div>
       </div>
+    );
+  }
 
-      {/* ── Confirm submit dialog ─────────────────────────────────────── */}
-      <ConfirmDialog
-        open={showConfirm}
-        title="Submit Quiz?"
-        message={`You've answered ${answeredCount} of ${questions.length} questions. ${skippedCount > 0 ? `${skippedCount} question(s) will be marked as skipped.` : 'All questions answered!'} Are you sure you want to submit?`}
-        confirmLabel={submitting ? 'Submitting…' : 'Yes, Submit'}
-        onConfirm={() => { setShowConfirm(false); handleSubmit(); }}
-        onCancel={() => setShowConfirm(false)}
-      />
+  // ============================================================
+  // NO ACTIVE ATTEMPT
+  // ============================================================
+
+  if (!currentAttempt) {
+    return (
+      <div className="max-w-xl mx-auto p-6">
+
+        <div className="card p-6 text-center">
+
+          <h2 className="text-xl font-bold mb-3">
+            No Active Attempt
+          </h2>
+
+          <p className="text-slate-500 mb-5">
+            The quiz attempt could not be created.
+          </p>
+
+          <Link
+            to="/quizzes"
+            className="btn-primary inline-block"
+          >
+            Browse Quizzes
+          </Link>
+
+        </div>
+
+      </div>
+    );
+  }
+
+  // ============================================================
+  // QUESTIONS
+  // ============================================================
+
+  const questions =
+    Array.isArray(currentAttempt.questions)
+      ? currentAttempt.questions
+      : [];
+
+  const totalQuestions =
+    questions.length;
+
+  const answeredCount =
+    Object.keys(answers).length;
+
+  const progress =
+    totalQuestions > 0
+      ? Math.round(
+          (answeredCount /
+            totalQuestions) *
+            100
+        )
+      : 0;
+
+  // ============================================================
+  // QUIZ PAGE
+  // ============================================================
+
+  return (
+    <div className="max-w-4xl mx-auto p-4">
+
+      {/* ======================================================
+          HEADER
+      ====================================================== */}
+
+      <div className="card p-4 mb-6">
+
+        <div className="flex flex-wrap justify-between items-center gap-4">
+
+          <div>
+
+            <h1 className="text-xl font-bold">
+              {currentAttempt.quizTitle ||
+                'Quiz'}
+            </h1>
+
+            <p className="text-sm text-slate-500">
+              Answered {answeredCount} of{' '}
+              {totalQuestions}
+            </p>
+
+          </div>
+
+          <div className="flex items-center gap-6">
+
+            {/* TIMER */}
+
+            {timeLeft !== null && (
+              <div className="text-sm">
+
+                <span className="text-slate-500">
+                  Time Left:{' '}
+                </span>
+
+                <span
+                  className={`font-bold ${
+                    timeLeft < 60
+                      ? 'text-red-600'
+                      : 'text-primary-600'
+                  }`}
+                >
+                  {formatTime(timeLeft)}
+                </span>
+
+              </div>
+            )}
+
+            {/* PROGRESS */}
+
+            <div className="text-sm">
+
+              <span className="text-slate-500">
+                Progress:{' '}
+              </span>
+
+              <span className="font-bold">
+                {progress}%
+              </span>
+
+            </div>
+
+          </div>
+
+        </div>
+
+        {/* PROGRESS BAR */}
+
+        <div className="w-full h-2 bg-slate-200 rounded-full mt-3">
+
+          <div
+            className="h-full bg-primary-600 rounded-full transition-all duration-300"
+            style={{
+              width: `${progress}%`,
+            }}
+          />
+
+        </div>
+
+      </div>
+
+      {/* ======================================================
+          NO QUESTIONS
+      ====================================================== */}
+
+      {totalQuestions === 0 && (
+        <div className="card p-6 text-center">
+
+          <h2 className="text-lg font-semibold mb-2">
+            No Questions Found
+          </h2>
+
+          <p className="text-slate-500 mb-4">
+            The attempt was created, but
+            no questions were returned
+            by the backend.
+          </p>
+
+          <p className="text-xs text-slate-400">
+            Check the browser console for
+            the START ATTEMPT RESPONSE.
+          </p>
+
+        </div>
+      )}
+
+      {/* ======================================================
+          QUESTIONS
+      ====================================================== */}
+
+      {questions.map(
+        (question, index) => (
+          <QuestionCard
+            key={question.id}
+            question={question}
+            index={index}
+            selectedOption={
+              answers[question.id] ?? null
+            }
+            onSelect={
+              handleAnswerSelect
+            }
+          />
+        )
+      )}
+
+      {/* ======================================================
+          BUTTONS
+      ====================================================== */}
+
+      {totalQuestions > 0 && (
+        <div className="mt-8 flex justify-end gap-3">
+
+          <button
+            onClick={() => {
+
+              const confirmed =
+                window.confirm(
+                  'Are you sure you want to quit this quiz? Your progress may be lost.'
+                );
+
+              if (confirmed) {
+
+                dispatch(
+                  clearAttempt()
+                );
+
+                navigate('/quizzes');
+              }
+
+            }}
+            className="btn-secondary"
+          >
+            Quit Quiz
+          </button>
+
+          <button
+            onClick={() =>
+              handleSubmit(false)
+            }
+            disabled={
+              submitting ||
+              submitted
+            }
+            className="btn-primary px-8 py-3 disabled:opacity-50"
+          >
+            {submitting
+              ? 'Submitting...'
+              : submitted
+              ? '✓ Submitted'
+              : 'Submit Quiz'}
+          </button>
+
+        </div>
+      )}
+
+    </div>
+  );
+}
+
+
+// ================================================================
+// QUESTION CARD
+// ================================================================
+
+function QuestionCard({
+  question,
+  index,
+  selectedOption,
+  onSelect,
+}) {
+
+  const options =
+    Array.isArray(question.options)
+      ? question.options
+      : [];
+
+  return (
+    <div className="card mb-4 p-4">
+
+      <h3 className="font-semibold mb-3">
+
+        <span className="text-primary-600 mr-2">
+          Q{index + 1}.
+        </span>
+
+        {question.content}
+
+      </h3>
+
+      <div className="space-y-2">
+
+        {options.map((option) => {
+
+          const isSelected =
+            Number(selectedOption) ===
+            Number(option.id);
+
+          return (
+            <label
+              key={option.id}
+              className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition ${
+                isSelected
+                  ? 'border-primary-500 bg-primary-50'
+                  : 'border-slate-200 hover:border-slate-300'
+              }`}
+            >
+
+              <input
+                type="radio"
+                name={`question-${question.id}`}
+                value={option.id}
+                checked={isSelected}
+                onChange={() =>
+                  onSelect(
+                    question.id,
+                    option.id
+                  )
+                }
+                className="w-4 h-4 accent-primary-600"
+              />
+
+              <span>
+
+                <span className="font-medium mr-1">
+                  {option.optionLabel}.
+                </span>
+
+                {option.optionText}
+
+              </span>
+
+            </label>
+          );
+        })}
+
+      </div>
+
     </div>
   );
 }

@@ -16,8 +16,6 @@ import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-
-
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -51,43 +49,69 @@ public class QuizService {
 
         String searchTerm = (search == null) ? "" : search;
 
-        Page<Quiz> quizPage;
-
         User user = userRepository.findById(userId).orElse(null);
 
-        if (user != null && user.getRole() == Role.STUDENT) {
-            // Students: only see quizzes assigned to their classrooms + quizzes they've
-            // attempted
-            Set<Long> visibleQuizIds = getVisibleQuizIdsForStudent(userId);
+        // Build set of quiz IDs visible to this user
+        Set<Long> visibleQuizIds = getVisibleQuizIds(userId, user);
 
-            if (visibleQuizIds.isEmpty()) {
-                quizPage = Page.empty(pageable);
-            } else {
-                quizPage = quizRepository.findByIdInAndFilters(
-                        visibleQuizIds, subjectId, quizType, searchTerm, pageable);
-            }
+        Page<Quiz> quizPage;
+
+        if (visibleQuizIds.isEmpty()) {
+            quizPage = Page.empty(pageable);
         } else {
-            // Teachers & Admins: see all quizzes
-            quizPage = quizRepository.findFilteredQuizzes(
-                    subjectId, quizType, searchTerm, pageable);
+            quizPage = quizRepository.findByIdInAndFilters(
+                    visibleQuizIds, subjectId, quizType, searchTerm, pageable);
         }
 
         return PageResponse.<QuizResponse>builder()
                 .content(quizPage.getContent().stream()
                         .map(this::toResponse)
                         .collect(Collectors.toList()))
-                .page(quizPage.getNumber())
-                .size(quizPage.getSize())
+                .pageNumber(quizPage.getNumber())
+                .pageSize(quizPage.getSize())
                 .totalElements(quizPage.getTotalElements())
                 .totalPages(quizPage.getTotalPages())
                 .last(quizPage.isLast())
                 .build();
     }
 
-    private Set<Long> getVisibleQuizIdsForStudent(Long userId) {
+    private Set<Long> getVisibleQuizIds(Long userId, User user) {
         Set<Long> visibleIds = new HashSet<>();
 
-        // 1. Quizzes assigned to student's classrooms
+        // If user is teacher or admin → see all published quizzes
+        if (user != null && (user.getRole() == Role.TEACHER ||
+                user.getRole() == Role.ADMIN ||
+                user.getRole() == Role.SUPER_ADMIN)) {
+            List<Quiz> allPublished = quizRepository.findByIsPublishedTrue();
+            allPublished.forEach(q -> visibleIds.add(q.getId()));
+            // Also show their own unpublished quizzes
+            List<Quiz> ownQuizzes = quizRepository.findByCreatedById(userId);
+            ownQuizzes.forEach(q -> visibleIds.add(q.getId()));
+            return visibleIds;
+        }
+
+        // ── STUDENT LOGIC ────────────────────────────────────────────────
+
+        // 1. PUBLIC quizzes: created by ADMIN/SUPER_ADMIN, published, NOT linked to any
+        // classroom
+        List<Quiz> allPublished = quizRepository.findByIsPublishedTrue();
+        for (Quiz quiz : allPublished) {
+            boolean isAdminCreated = quiz.getCreatedBy() != null &&
+                    (quiz.getCreatedBy().getRole() == Role.ADMIN ||
+                            quiz.getCreatedBy().getRole() == Role.SUPER_ADMIN);
+
+            if (isAdminCreated) {
+                List<TestAssignment> assignments = testAssignmentRepository
+                        .findByQuizIdAndIsActiveTrue(quiz.getId());
+                if (assignments.isEmpty()) {
+                    // Admin-created, no classroom → public quiz
+                    visibleIds.add(quiz.getId());
+                }
+            }
+            // Teacher-created quizzes are NOT added here
+        }
+
+        // 2. CLASSROOM quizzes: assigned to student's classrooms
         List<StudentClassroom> enrollments = studentClassroomRepository.findByStudentId(userId);
         List<Long> classroomIds = enrollments.stream()
                 .map(sc -> sc.getClassroom().getId())
@@ -99,7 +123,11 @@ public class QuizService {
             assignments.forEach(ta -> visibleIds.add(ta.getQuiz().getId()));
         }
 
-        // 2. Quizzes the student has already attempted
+        // 3. AI-GENERATED quizzes: created by this student
+        List<Quiz> ownQuizzes = quizRepository.findByCreatedById(userId);
+        ownQuizzes.forEach(q -> visibleIds.add(q.getId()));
+
+        // 4. Quizzes the student has already attempted
         List<QuizAttempt> attempts = attemptRepository.findByUser_Id(userId);
         attempts.forEach(a -> {
             if (a.getQuiz() != null) {

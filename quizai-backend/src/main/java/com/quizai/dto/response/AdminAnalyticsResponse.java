@@ -1,22 +1,44 @@
 package com.quizai.dto.response;
 
-import java.util.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
-@Data
-@Builder
+import java.util.List;
+
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
+@Builder
 public class AdminAnalyticsResponse {
-    private long totalUsers;
-    private long activeUsersToday;
-    private long totalAttempts;
-    private long totalQuestions;
-    private long totalQuizzes;
-    private double platformAvgScore;
-    private Map<String, Long> attemptsBySubject;
-    private Map<String, Long> userRegistrationsByDate; // last 7 days
+    
+    private Long totalUsers;
+    private Long totalQuizzes;
+    private Long totalAttempts;
+    private Long completedAttempts;
+    private Double averageScore;
+    private Long activeUsers;
+    private Long newQuizzes;
+    private List<QuizStats> topQuizzes;
+    private List<DailyStats> dailyStats;
+    
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class QuizStats {
+        private Long quizId;
+        private String quizTitle;
+        private Long attemptCount;
+    }
+    
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class DailyStats {
+        private String date;
+        private Long attempts;
+    }
 }

@@ -42,20 +42,22 @@ public class AttemptController {
                         attemptService.startAttempt(quizId, userId)));
     }
 
-    @PostMapping("/{attemptId}/submit")
-    @Operation(summary = "Submit answers and get scored result")
-    public ResponseEntity<ApiResponse<AttemptResultResponse>> submit(
-            @PathVariable Long attemptId,
-            @Valid @RequestBody SubmitAttemptRequest request,
-            @AuthenticationPrincipal UserDetails userDetails) {
+   @PostMapping("/{attemptId}/submit")
+public ResponseEntity<ApiResponse<AttemptResultResponse>> submit(
+        @PathVariable Long attemptId,
+        @Valid @RequestBody SubmitAttemptRequest request,
+        @AuthenticationPrincipal UserDetails userDetails) {
 
-        request.setAttemptId(attemptId);
-        Long userId = authUtil.getUserId(userDetails);
+    Long userId = authUtil.getUserId(userDetails);
+    
+    // ⭐ CRITICAL FIX: Use URL attemptId, not body
+    request.setAttemptId(attemptId);
+    
+    return ResponseEntity.ok(
+            ApiResponse.success(
+                    attemptService.submitAttempt(request, userId)));
+}
 
-        return ResponseEntity.ok(
-                ApiResponse.success(
-                        attemptService.submitAttempt(request, userId)));
-    }
 
     @GetMapping("/{attemptId}/result")
     @Operation(summary = "Get result for a completed attempt")
@@ -84,3 +86,4 @@ public class AttemptController {
                         attemptService.getHistory(userId, page, size)));
     }
 }
+

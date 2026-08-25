@@ -28,19 +28,19 @@ export const quizApi = {
 //  attemptApi.js
 // ══════════════════════════════════════════════════════════════════════════
 export const attemptApi = {
-  start: (quizId) =>
+  start: (quizId) => 
     api.post(`/attempts/start/${quizId}`),
 
-  submit: (attemptId, answers) =>
-    api.post(`/attempts/${attemptId}/submit`, { attemptId, answers }),
+  // ⭐ FIXED: Remove attemptId from body (use URL only)
+  submit: (attemptId, answers) => 
+    api.post(`/attempts/${attemptId}/submit`, { answers }),
 
-  getResult: (attemptId) =>
+  getResult: (attemptId) => 
     api.get(`/attempts/${attemptId}/result`),
 
-  getHistory: (params) =>
-    api.get('/attempts/history', { params }),   // { page, size }
+  getHistory: (params) => 
+    api.get('/attempts/history', { params }),
 };
-
 // ══════════════════════════════════════════════════════════════════════════
 //  aiApi.js
 // ══════════════════════════════════════════════════════════════════════════

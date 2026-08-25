@@ -11,5 +11,6 @@ public interface TestAssignmentRepository extends JpaRepository<TestAssignment, 
     List<TestAssignment> findByAssignedByIdAndIsActiveTrue(Long teacherId);
     
     List<TestAssignment> findByClassroomIdInAndIsActiveTrue(List<Long> classroomIds);
+    
 
 }

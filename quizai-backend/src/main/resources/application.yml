@@ -55,7 +55,7 @@ jwt:
 groq:
   api:
     key: ${GROQ_API_KEY}
-    url: https://api.groq.com/openai/v1
+    url: https://api.groq.com
     model: llama-3.3-70b-versatile
 
 app:

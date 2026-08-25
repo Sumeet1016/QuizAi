@@ -17,11 +17,15 @@ import java.util.List;
  */
 @Entity
 @Table(name = "quiz_attempts", indexes = {
-    @Index(name = "idx_attempt_user", columnList = "user_id"),
-    @Index(name = "idx_attempt_quiz", columnList = "quiz_id")
+        @Index(name = "idx_attempt_user", columnList = "user_id"),
+        @Index(name = "idx_attempt_quiz", columnList = "quiz_id")
 })
 @EntityListeners(AuditingEntityListener.class)
-@Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
 public class QuizAttempt {
 
     @Id
