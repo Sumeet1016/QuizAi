@@ -1,5 +1,5 @@
 // ── API ───────────────────────────────────────────────────────────────────
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://quizai-backend.onrender.com';
 
 // ── Local storage keys ────────────────────────────────────────────────────
 export const TOKEN_KEY        = 'quizai_token';
