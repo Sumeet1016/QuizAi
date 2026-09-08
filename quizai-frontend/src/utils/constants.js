@@ -1,5 +1,5 @@
 // ── API ───────────────────────────────────────────────────────────────────
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://quizai-ezha.onrender.com/apii';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://quizai-ezha.onrender.com/api';
 
 // ── Local storage keys ────────────────────────────────────────────────────
 export const TOKEN_KEY        = 'quizai_token';
