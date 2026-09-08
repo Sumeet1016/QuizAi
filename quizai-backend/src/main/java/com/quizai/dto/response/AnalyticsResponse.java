@@ -25,9 +25,14 @@ public class AnalyticsResponse {
     
     // Bookmark stats
     private Long bookmarkedQuestions;
+
+     private Integer streak;              
+    private Integer globalRank; 
     
     // Performance breakdowns
     private List<String> weakTopics;
     private Map<String, Double> difficultyPerformance;
+     private Map<String, Double> subjectWiseAvg; 
     private Map<String, Double> subjectPerformance;
+     private List<RecentAttemptResponse> recentAttempts;
 }

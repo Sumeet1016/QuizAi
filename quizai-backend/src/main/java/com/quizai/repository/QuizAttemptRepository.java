@@ -53,9 +53,8 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Long> 
            "ORDER BY a.score DESC")
     List<QuizAttempt> findByQuizIdOrderByScore(@Param("quizId") Long quizId, Pageable pageable);
     
-    // ─── ⭐ NEW METHODS FOR ANALYTICS ──────────────────────────────────────
+    // ─── ADMIN ANALYTICS ──────────────────────────────────────────────────
     
-    // For admin analytics
     @Query("SELECT COUNT(DISTINCT a.user.id) FROM QuizAttempt a WHERE a.submittedAt >= :since")
     long countDistinctUsersBySubmittedAtAfter(@Param("since") LocalDateTime since);
     
@@ -68,8 +67,12 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Long> 
            "ORDER BY attemptCount DESC")
     List<Object[]> findMostPopularQuizzes();
     
-    // For dashboard
-    @Query("SELECT a FROM QuizAttempt a WHERE a.user.id = :userId AND a.status = 'COMPLETED' " +
+    // ─── STUDENT DASHBOARD ──────────────────────────────────────────────────
+    
+    @Query("SELECT a FROM QuizAttempt a " +
+           "LEFT JOIN FETCH a.quiz q " +
+           "LEFT JOIN FETCH q.subject s " +
+           "WHERE a.user.id = :userId AND a.status = 'COMPLETED' " +
            "ORDER BY a.submittedAt DESC LIMIT 5")
     List<QuizAttempt> findTop5ByUserIdOrderBySubmittedAtDesc(@Param("userId") Long userId);
     
@@ -77,4 +80,11 @@ public interface QuizAttemptRepository extends JpaRepository<QuizAttempt, Long> 
            "WHERE a.user.id = :userId AND a.status = 'COMPLETED' " +
            "ORDER BY a.submittedAt DESC")
     List<LocalDateTime> findSubmittedDatesByUserId(@Param("userId") Long userId);
+
+    // ✅ ADD THIS METHOD - Subject-wise average
+   @Query("SELECT COALESCE(q.subject.name, 'General'), AVG(a.percentage) " +
+       "FROM QuizAttempt a JOIN a.quiz q " +
+       "WHERE a.user.id = :userId AND a.status = 'COMPLETED' " +
+       "GROUP BY COALESCE(q.subject.name, 'General')")
+List<Object[]> findSubjectWiseAverageByUserId(@Param("userId") Long userId);
 }

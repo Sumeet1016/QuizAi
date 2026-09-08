@@ -8,6 +8,7 @@ public class LeaderboardResponse {
     private List<LeaderboardEntry> entries;
     private Integer currentUserRank;
     private Double currentUserScore;
+    private Long currentUserId;
     private Long totalParticipants;
 
     @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
@@ -15,6 +16,8 @@ public class LeaderboardResponse {
         private Integer rank;
         private Long userId;
         private String userName;
+        private Long currentUserId;
+        private String name;
         private String profilePicture;
         private Double score;
         private Integer totalAttempts;

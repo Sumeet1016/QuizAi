@@ -57,7 +57,11 @@ export const aiApi = {
 // ══════════════════════════════════════════════════════════════════════════
 export const analyticsApi = {
   dashboard:   () => api.get('/analytics/dashboard'),
+
+  performance: () => api.get('/analytics/performance'),
+
   leaderboard: () => api.get('/leaderboard'),
+
   quizLeader:  (quizId) => api.get(`/leaderboard/quiz/${quizId}`),
 };
 

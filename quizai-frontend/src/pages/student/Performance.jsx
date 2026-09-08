@@ -23,11 +23,16 @@ export default function Performance() {
 
   useEffect(() => {
     analyticsApi
-      .dashboard()
-      .then((r) => setData(r.data.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
+        .performance()  // ✅ New endpoint
+        .then((r) => {
+            console.log("Performance data:", r.data);
+            setData(r.data.data);
+        })
+        .catch((error) => {
+            console.error("Error fetching performance data:", error);
+        })
+        .finally(() => setLoading(false));
+}, []);
 
   if (loading) return <PageLoader />;
 

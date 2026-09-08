@@ -38,11 +38,18 @@ export default function Dashboard() {
 
   useEffect(() => {
     analyticsApi
-      .dashboard()
-      .then((r) => setData(r.data.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
+        .dashboard()
+        .then((r) => {
+            console.log("Dashboard data:", r.data);
+            setData(r.data.data);
+        })
+        .catch((error) => {
+            console.error("Error fetching dashboard:", error);
+        })
+        .finally(() => setLoading(false));
+}, []);
+
+
 
   useEffect(() => {
     studentClassroomApi

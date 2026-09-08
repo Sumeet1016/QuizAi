@@ -15,6 +15,7 @@ public class RecentAttemptResponse {
     private Long attemptId;
     private Long quizId;           // ⭐ Changed from quizId to match builder
     private String quizTitle;
+    private String subjectName;
     private Double score;
     private Double percentage;
     private AttemptStatus status;
